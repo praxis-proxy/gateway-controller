@@ -37,15 +37,20 @@ func TestIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	if err := controller.SetupIndexes(ctx, mgr.GetFieldIndexer()); err != nil {
-		t.Fatalf("setup indexes: %v", err)
-	}
-
 	if err := (&controller.ProxyReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		t.Fatalf("setup proxy reconciler: %v", err)
+	}
+
+	// Registers IndexPolicyRef as a side effect, so the index is not set
+	// up separately here: installing it twice is an indexer conflict.
+	if err := (&controller.PolicyReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		t.Fatalf("setup policy reconciler: %v", err)
 	}
 
 	go func() {

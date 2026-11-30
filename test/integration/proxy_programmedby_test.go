@@ -29,10 +29,6 @@ func createPolicy(ctx context.Context, policy *proxyv1alpha1.Policy) {
 	DeferCleanup(func(ctx context.Context) error {
 		return client.IgnoreNotFound(k8sClient.Delete(ctx, policy))
 	})
-	// The proxy controller resolves policy references through the
-	// manager cache; make sure the cache has observed the policy
-	// before a proxy can reference it.
-	waitForCache(ctx, policy)
 }
 
 // getProgrammedByPolicy reads the policy through the API client and
@@ -104,13 +100,6 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 			gom.Expect(tracked).To(ConsistOf(proxy.Namespace + "/" + proxy.Name))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
-		// The removal reconcile lists tracked policies through the
-		// manager cache; wait for the cache to observe the tracking
-		// write before dropping the reference.
-		fresh := &proxyv1alpha1.Policy{}
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), fresh)).To(Succeed())
-		waitForCache(ctx, fresh)
-
 		dropPolicyReference(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
@@ -148,10 +137,6 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
-
-		fresh := &proxyv1alpha1.Policy{}
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), fresh)).To(Succeed())
-		waitForCache(ctx, fresh)
 
 		dropPolicyReference(ctx, dropped)
 
@@ -233,9 +218,6 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 		// and that reconcile must drain before the policy is
 		// replaced, or an in-flight reconcile would mask a missing
 		// create-event trigger.
-		fresh := &proxyv1alpha1.Policy{}
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), fresh)).To(Succeed())
-		waitForCache(ctx, fresh)
 		time.Sleep(time.Second)
 
 		// Deleting and recreating the policy replaces its UID. The

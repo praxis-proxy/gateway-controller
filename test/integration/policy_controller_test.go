@@ -2,42 +2,21 @@ package integration
 
 import (
 	"context"
-	"strconv"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
-	"github.com/praxis-proxy/gateway-controller/internal/controller"
 
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
 )
 
-func waitForCache(ctx context.Context, obj client.Object) {
-	key := client.ObjectKeyFromObject(obj)
-	minRV, err := strconv.Atoi(obj.GetResourceVersion())
-	Expect(err).NotTo(HaveOccurred())
-	Eventually(func() int {
-		current := obj.DeepCopyObject().(client.Object)
-		if getErr := mgrClient.Get(ctx, key, current); getErr != nil {
-			return 0
-		}
-		rv, parseErr := strconv.Atoi(current.GetResourceVersion())
-		if parseErr != nil {
-			return 0
-		}
-		return rv
-	}).Should(BeNumerically(">=", minRV))
-}
+const policyReconcileTimeout = 5 * time.Second
 
 var _ = Describe("Policy Controller", func() {
-	var (
-		policy     *proxyv1alpha1.Policy
-		reconciler *controller.PolicyReconciler
-	)
+	var policy *proxyv1alpha1.Policy
 
 	BeforeEach(func(ctx context.Context) {
 		policy = &proxyv1alpha1.Policy{
@@ -50,12 +29,6 @@ var _ = Describe("Policy Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
-		waitForCache(ctx, policy)
-
-		reconciler = &controller.PolicyReconciler{
-			Client: mgrClient,
-			Scheme: mgrClient.Scheme(),
-		}
 	})
 
 	AfterEach(func(ctx context.Context) {
@@ -63,23 +36,27 @@ var _ = Describe("Policy Controller", func() {
 	})
 
 	It("should set Accepted condition and compute revision", func(ctx context.Context) {
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.EffectiveRevision).NotTo(BeEmpty())
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-
-		Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
-		Expect(policy.Status.EffectiveRevision).NotTo(BeEmpty())
-
-		accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
-		Expect(accepted).NotTo(BeNil())
-		Expect(accepted.Status).To(Equal(metav1.ConditionTrue))
-		Expect(accepted.Reason).To(Equal("Valid"))
+			accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			gom.Expect(accepted).NotTo(BeNil())
+			gom.Expect(accepted.Status).To(Equal(metav1.ConditionTrue))
+			gom.Expect(accepted.Reason).To(Equal("Valid"))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
-	It("should track usedBy when a proxy references the policy", func(ctx context.Context) {
+	It("should enqueue the policy when a referencing proxy is created and record it in usedBy", func(ctx context.Context) {
+		// Let the policy's own reconcile finish before the proxy exists,
+		// so the only thing that can enqueue the policy afterwards is the
+		// proxy watch this spec covers.
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
+
 		proxy := &proxyv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "test-proxy-",
@@ -105,28 +82,25 @@ var _ = Describe("Policy Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
-		waitForCache(ctx, proxy)
 		DeferCleanup(func(ctx context.Context) error {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 		})
 
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.UsedBy).To(ContainElement(policy.Namespace + "/" + proxy.Name))
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.UsedBy).To(ContainElement(policy.Namespace + "/" + proxy.Name))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
 	It("should clear usedBy when no proxy references the policy", func(ctx context.Context) {
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.UsedBy).To(BeEmpty())
+		// ObservedGeneration is the sync point: without it an empty
+		// usedBy would also match the status before the controller has
+		// written anything at all.
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.UsedBy).To(BeEmpty())
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
 	It("should not include a proxy with an inline filter in usedBy", func(ctx context.Context) {
@@ -153,18 +127,29 @@ var _ = Describe("Policy Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
-		waitForCache(ctx, proxy)
 		DeferCleanup(func(ctx context.Context) error {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 		})
 
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		// An inline filter enqueues no policy, so the reconcile that has
+		// to see this proxy is the one the document change below drives.
+		// Waiting for the manager cache first stops that reconcile from
+		// listing no proxies and the assertion passing for that reason.
+		Eventually(func(ctx context.Context) error {
+			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &proxyv1alpha1.Proxy{})
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.UsedBy).To(BeEmpty())
+		// Patched rather than updated, because the controller writes
+		// status concurrently and a full update would conflict.
+		patch := client.MergeFrom(policy.DeepCopy())
+		policy.Spec.Document = "engine_settings:\n  log_level: warn\n"
+		Expect(k8sClient.Patch(ctx, policy, patch)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.UsedBy).To(BeEmpty())
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
 	It("should not include a proxy referencing a different policy in usedBy", func(ctx context.Context) {
@@ -193,57 +178,68 @@ var _ = Describe("Policy Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
-		waitForCache(ctx, proxy)
 		DeferCleanup(func(ctx context.Context) error {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 		})
 
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		// The proxy references another policy, so it enqueues nothing
+		// for this one: the document change below drives the reconcile
+		// that has to see it.
+		Eventually(func(ctx context.Context) error {
+			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &proxyv1alpha1.Proxy{})
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.UsedBy).To(BeEmpty())
+		patch := client.MergeFrom(policy.DeepCopy())
+		policy.Spec.Document = "engine_settings:\n  log_level: warn\n"
+		Expect(k8sClient.Patch(ctx, policy, patch)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.UsedBy).To(BeEmpty())
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
 	It("should produce a stable revision that changes when spec changes", func(ctx context.Context) {
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.EffectiveRevision).NotTo(BeEmpty())
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 		firstRevision := policy.Status.EffectiveRevision
-		Expect(firstRevision).NotTo(BeEmpty())
-		originalGeneration := policy.Generation
 
-		_, err = reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
-
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.EffectiveRevision).To(Equal(firstRevision))
-
+		patch := client.MergeFrom(policy.DeepCopy())
 		policy.Spec.Document = "engine_settings:\n  log_level: debug\n"
-		Expect(k8sClient.Update(ctx, policy)).To(Succeed())
-		waitForCache(ctx, policy)
+		Expect(k8sClient.Patch(ctx, policy, patch)).To(Succeed())
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Generation).To(BeNumerically(">", originalGeneration))
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.EffectiveRevision).NotTo(Equal(firstRevision))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
-		_, err = reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		// Restoring the original document has to restore the original
+		// revision, or consumers would see a change where there is none.
+		patch = client.MergeFrom(policy.DeepCopy())
+		policy.Spec.Document = "engine_settings:\n  log_level: info\n"
+		Expect(k8sClient.Patch(ctx, policy, patch)).To(Succeed())
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.EffectiveRevision).NotTo(Equal(firstRevision))
-		Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+			gom.Expect(policy.Status.EffectiveRevision).To(Equal(firstRevision))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
-	It("should aggregate usedBy from multiple proxies", func(ctx context.Context) {
+	It("should enqueue the policy for every referencing proxy and aggregate usedBy", func(ctx context.Context) {
+		// Let the policy's own reconcile finish before the proxies exist,
+		// so the only thing that can enqueue the policy afterwards is the
+		// proxy watch this spec covers.
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
+
 		createRefProxy := func(namePrefix string) *proxyv1alpha1.Proxy {
 			proxy := &proxyv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
@@ -270,7 +266,6 @@ var _ = Describe("Policy Controller", func() {
 				},
 			}
 			Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
-			waitForCache(ctx, proxy)
 			DeferCleanup(func(ctx context.Context) error {
 				return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 			})
@@ -280,19 +275,16 @@ var _ = Describe("Policy Controller", func() {
 		proxyA := createRefProxy("multi-a-")
 		proxyB := createRefProxy("multi-b-")
 
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.UsedBy).To(HaveLen(2))
+			gom.Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxyA.Name))
+			gom.Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxyB.Name))
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
-		Expect(policy.Status.UsedBy).To(HaveLen(2))
-		Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxyA.Name))
-		Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxyB.Name))
-
-		// Verify sorted order
-		Expect(policy.Status.UsedBy[0] < policy.Status.UsedBy[1]).To(BeTrue(),
-			"usedBy should be sorted, got %v", policy.Status.UsedBy)
+			// Verify sorted order
+			gom.Expect(policy.Status.UsedBy[0] < policy.Status.UsedBy[1]).To(BeTrue(),
+				"usedBy should be sorted, got %v", policy.Status.UsedBy)
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 
 	It("should set Accepted to False for an invalid YAML document", func(ctx context.Context) {
@@ -321,27 +313,24 @@ var _ = Describe("Policy Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
-		waitForCache(ctx, proxy)
 		DeferCleanup(func(ctx context.Context) error {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 		})
 
+		patch := client.MergeFrom(policy.DeepCopy())
 		policy.Spec.Document = "{{invalid yaml"
-		Expect(k8sClient.Update(ctx, policy)).To(Succeed())
-		waitForCache(ctx, policy)
+		Expect(k8sClient.Patch(ctx, policy, patch)).To(Succeed())
 
-		_, err := reconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(policy),
-		})
-		Expect(err).NotTo(HaveOccurred())
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
 
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
+			accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			gom.Expect(accepted).NotTo(BeNil())
+			gom.Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
+			gom.Expect(accepted.Reason).To(Equal("InvalidDocument"))
 
-		accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
-		Expect(accepted).NotTo(BeNil())
-		Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
-		Expect(accepted.Reason).To(Equal("InvalidDocument"))
-
-		Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxy.Name))
+			gom.Expect(policy.Status.UsedBy).To(ContainElement("default/" + proxy.Name))
+		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 	})
 })
