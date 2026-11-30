@@ -1,4 +1,4 @@
-package controller
+package aigateway
 
 import (
 	"context"
@@ -114,7 +114,13 @@ func (r *AIGatewayReconciler) validateAndUpdateStatus(ctx context.Context, gw *a
 	if ready {
 		status = metav1.ConditionTrue
 	}
-	setCondition(&gw.Status.Conditions, aigatewayv1alpha1.ConditionTypeReady, status, reason, msg, gw.Generation)
+	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
+		Type:               aigatewayv1alpha1.ConditionTypeReady,
+		Status:             status,
+		ObservedGeneration: gw.Generation,
+		Reason:             reason,
+		Message:            msg,
+	})
 
 	return nil
 }

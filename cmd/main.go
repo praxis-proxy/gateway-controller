@@ -15,6 +15,7 @@ import (
 	aigatewayv1alpha1 "github.com/praxis-proxy/gateway-controller/api/aigateway/v1alpha1"
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
 	"github.com/praxis-proxy/gateway-controller/internal/controller"
+	"github.com/praxis-proxy/gateway-controller/internal/controller/aigateway"
 )
 
 var scheme = runtime.NewScheme()
@@ -71,7 +72,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = (&controller.AIGatewayReconciler{
+	if err = (&aigateway.AIGatewayReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
@@ -79,7 +80,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = (&controller.TenantReconciler{
+	if err = (&aigateway.TenantReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
