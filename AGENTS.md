@@ -106,7 +106,7 @@ When modifying controllers or adding new ones:
 - Include resource identifiers (name, namespace) in log messages
 
 **Status conditions:**
-- Use the `setCondition` helper from `helpers.go` for consistent condition updates
+- Use `meta.SetStatusCondition` with a `metav1.Condition` literal; leave `LastTransitionTime` unset
 - Use the condition type and reason constants the resource's API package declares
 - Always include a human-readable message
 - Set `observedGeneration` to `resource.Generation`

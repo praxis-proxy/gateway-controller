@@ -3,8 +3,6 @@ package controller
 import (
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
 )
 
@@ -145,28 +143,5 @@ func TestRefNamespace(t *testing.T) {
 				t.Errorf("refNamespace() = %q, want %q", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestSetCondition(t *testing.T) {
-	t.Parallel()
-
-	var conditions []metav1.Condition
-	setCondition(&conditions, "Ready", metav1.ConditionTrue, "AllGood", "everything is fine", 1)
-
-	if len(conditions) != 1 {
-		t.Fatalf("expected 1 condition, got %d", len(conditions))
-	}
-	if conditions[0].Type != "Ready" {
-		t.Errorf("expected type Ready, got %s", conditions[0].Type)
-	}
-	if conditions[0].Status != metav1.ConditionTrue {
-		t.Errorf("expected status True, got %s", conditions[0].Status)
-	}
-	if conditions[0].Reason != "AllGood" {
-		t.Errorf("expected reason AllGood, got %s", conditions[0].Reason)
-	}
-	if conditions[0].ObservedGeneration != 1 {
-		t.Errorf("expected observedGeneration 1, got %d", conditions[0].ObservedGeneration)
 	}
 }

@@ -81,20 +81,35 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
 			proxyv1alpha1.ConditionTypeProgrammed, proxyv1alpha1.ConditionTypeReady,
 		} {
-			setCondition(&proxy.Status.Conditions, conditionType,
-				metav1.ConditionFalse, "ValidationError", message, proxy.Generation)
+			apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+				Type:               conditionType,
+				Status:             metav1.ConditionFalse,
+				Reason:             "ValidationError",
+				Message:            message,
+				ObservedGeneration: proxy.Generation,
+			})
 		}
 		for i := range proxy.Status.Listeners {
-			setCondition(&proxy.Status.Listeners[i].Conditions, proxyv1alpha1.ConditionTypeProgrammed,
-				metav1.ConditionFalse, "ValidationError", message, proxy.Generation)
+			apimeta.SetStatusCondition(&proxy.Status.Listeners[i].Conditions, metav1.Condition{
+				Type:               proxyv1alpha1.ConditionTypeProgrammed,
+				Status:             metav1.ConditionFalse,
+				Reason:             "ValidationError",
+				Message:            message,
+				ObservedGeneration: proxy.Generation,
+			})
 		}
 		if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{}, nil
 	}
-	setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted,
-		metav1.ConditionTrue, "Valid", "Proxy specification is valid", proxy.Generation)
+	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+		Type:               proxyv1alpha1.ConditionTypeAccepted,
+		Status:             metav1.ConditionTrue,
+		Reason:             "Valid",
+		Message:            "Proxy specification is valid",
+		ObservedGeneration: proxy.Generation,
+	})
 
 	// The pod network's primary family decides which wildcard the
 	// readiness path can bind and which spec listeners the probe can
@@ -113,10 +128,20 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		// message is truncated to what the API server accepts in a
 		// condition before it reaches status.
 		message := truncateToRuneBoundary(err.Error(), maxConditionMessageLen)
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted,
-			metav1.ConditionFalse, "ConfigRenderError", message, proxy.Generation)
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs,
-			metav1.ConditionFalse, "ConfigRenderError", message, proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Status:             metav1.ConditionFalse,
+			Reason:             "ConfigRenderError",
+			Message:            message,
+			ObservedGeneration: proxy.Generation,
+		})
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+			Status:             metav1.ConditionFalse,
+			Reason:             "ConfigRenderError",
+			Message:            message,
+			ObservedGeneration: proxy.Generation,
+		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
 			return ctrl.Result{}, patchErr
 		}
@@ -133,17 +158,25 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// proxy, so their creation cannot trigger a reconcile; the
 	// unresolved path requeues to poll for them.
 	if unresolved := r.resolveReferences(ctx, &proxy); len(unresolved) > 0 {
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs,
-			metav1.ConditionFalse, "UnresolvedRefs",
-			truncateToRuneBoundary(strings.Join(unresolved, "; "), maxConditionMessageLen),
-			proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+			Status:             metav1.ConditionFalse,
+			Reason:             "UnresolvedRefs",
+			Message:            truncateToRuneBoundary(strings.Join(unresolved, "; "), maxConditionMessageLen),
+			ObservedGeneration: proxy.Generation,
+		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
 			return ctrl.Result{}, patchErr
 		}
 		return ctrl.Result{RequeueAfter: unresolvedRefRequeueInterval}, nil
 	}
-	setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs,
-		metav1.ConditionTrue, "ResolvedRefs", "All references resolved", proxy.Generation)
+	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+		Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+		Status:             metav1.ConditionTrue,
+		Reason:             "ResolvedRefs",
+		Message:            "All references resolved",
+		ObservedGeneration: proxy.Generation,
+	})
 
 	// The policy documents collected while rendering are carried through
 	// the controller for the publication work that owns them (#19, #20).
@@ -168,8 +201,13 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("get service: %w", err)
 	}
 	if conflict := retainedFamilyConflict(&proxy, &existingSvc); conflict != nil {
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed,
-			metav1.ConditionFalse, "ServiceFamilyConflict", conflict.Error(), proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeProgrammed,
+			Status:             metav1.ConditionFalse,
+			Reason:             "ServiceFamilyConflict",
+			Message:            conflict.Error(),
+			ObservedGeneration: proxy.Generation,
+		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
 			return ctrl.Result{}, patchErr
 		}
@@ -197,8 +235,13 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// assignment — so it records completed publishes, never partial
 	// ones. DesiredRevision, set before the writes, records intent.
 	proxy.Status.PublishedRevision = revision
-	setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed,
-		metav1.ConditionTrue, "ConfigPublished", "Configuration rendered to ConfigMap", proxy.Generation)
+	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+		Type:               proxyv1alpha1.ConditionTypeProgrammed,
+		Status:             metav1.ConditionTrue,
+		Reason:             "ConfigPublished",
+		Message:            "Configuration rendered to ConfigMap",
+		ObservedGeneration: proxy.Generation,
+	})
 
 	proxy.Status.Listeners = buildListenerStatus(&proxy)
 	if err := r.updateReadyStatus(ctx, &proxy); err != nil {
@@ -924,8 +967,13 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 			return fmt.Errorf("get deployment: %w", err)
 		}
 		proxy.Status.ServingReplicas = 0
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady,
-			metav1.ConditionFalse, "NoReadyReplicas", "Deployment not found", proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionFalse,
+			Reason:             "NoReadyReplicas",
+			Message:            "Deployment not found",
+			ObservedGeneration: proxy.Generation,
+		})
 		return nil
 	}
 	proxy.Status.ServingReplicas = deploy.Status.ReadyReplicas
@@ -947,20 +995,29 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 
 	switch {
 	case rolloutComplete:
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady,
-			metav1.ConditionTrue, "DeploymentReady",
-			fmt.Sprintf("%d/%d replicas ready", deploy.Status.ReadyReplicas, desired),
-			proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionTrue,
+			Reason:             "DeploymentReady",
+			Message:            fmt.Sprintf("%d/%d replicas ready", deploy.Status.ReadyReplicas, desired),
+			ObservedGeneration: proxy.Generation,
+		})
 	case deploy.Status.ReadyReplicas == 0:
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady,
-			metav1.ConditionFalse, "NoReadyReplicas",
-			fmt.Sprintf("0/%d replicas ready", desired),
-			proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionFalse,
+			Reason:             "NoReadyReplicas",
+			Message:            fmt.Sprintf("0/%d replicas ready", desired),
+			ObservedGeneration: proxy.Generation,
+		})
 	default:
-		setCondition(&proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady,
-			metav1.ConditionFalse, "RollingOut",
-			fmt.Sprintf("%d/%d updated, %d/%d ready", deploy.Status.UpdatedReplicas, desired, deploy.Status.ReadyReplicas, desired),
-			proxy.Generation)
+		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionFalse,
+			Reason:             "RollingOut",
+			Message:            fmt.Sprintf("%d/%d updated, %d/%d ready", deploy.Status.UpdatedReplicas, desired, deploy.Status.ReadyReplicas, desired),
+			ObservedGeneration: proxy.Generation,
+		})
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -65,11 +66,21 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	var doc any
 	if err := yaml.Unmarshal([]byte(policy.Spec.Document), &doc); err != nil {
-		setCondition(&policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted,
-			metav1.ConditionFalse, "InvalidDocument", err.Error(), policy.Generation)
+		apimeta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Status:             metav1.ConditionFalse,
+			Reason:             "InvalidDocument",
+			Message:            err.Error(),
+			ObservedGeneration: policy.Generation,
+		})
 	} else {
-		setCondition(&policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted,
-			metav1.ConditionTrue, "Valid", "Policy definition is valid", policy.Generation)
+		apimeta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Status:             metav1.ConditionTrue,
+			Reason:             "Valid",
+			Message:            "Policy definition is valid",
+			ObservedGeneration: policy.Generation,
+		})
 	}
 
 	policyKey := fmt.Sprintf("%s/%s", policy.Namespace, policy.Name)
