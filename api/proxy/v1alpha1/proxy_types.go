@@ -175,6 +175,13 @@ type PraxisInsecureOptions struct {
 	// +optional
 	AllowPrivateEndpoints *bool `json:"allowPrivateEndpoints,omitempty"`
 
+	// allowPrivateUpstreams permits all upstream hostnames and filter callouts (such as
+	// MCP and Files servers) that resolve to private, loopback, or other reserved addresses.
+	// For upstream hostnames, prefer the narrower load_balancer cluster setting
+	// trusted_private_endpoints.
+	// +optional
+	AllowPrivateUpstreams *bool `json:"allowPrivateUpstreams,omitempty"`
+
 	// allowUnboundedBody disables body size limits.
 	// +optional
 	AllowUnboundedBody *bool `json:"allowUnboundedBody,omitempty"`

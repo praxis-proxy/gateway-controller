@@ -259,6 +259,7 @@ type nativeAdmin struct {
 
 type nativeInsecure struct {
 	AllowPrivateEndpoints *bool `json:"allow_private_endpoints,omitempty"`
+	AllowPrivateUpstreams *bool `json:"allow_private_upstreams,omitempty"`
 	AllowUnboundedBody    *bool `json:"allow_unbounded_body,omitempty"`
 	AllowPublicAdmin      *bool `json:"allow_public_admin,omitempty"`
 }
@@ -338,6 +339,7 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *proxyv1a
 	if spec.InsecureOptions != nil {
 		cfg.InsecureOptions = &nativeInsecure{
 			AllowPrivateEndpoints: spec.InsecureOptions.AllowPrivateEndpoints,
+			AllowPrivateUpstreams: spec.InsecureOptions.AllowPrivateUpstreams,
 			AllowUnboundedBody:    spec.InsecureOptions.AllowUnboundedBody,
 			AllowPublicAdmin:      spec.InsecureOptions.AllowPublicAdmin,
 		}

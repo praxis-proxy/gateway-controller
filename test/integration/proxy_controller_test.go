@@ -588,6 +588,22 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 
+	It("renders allowPrivateUpstreams into the Praxis config", func(ctx context.Context) {
+		proxy := validProxy("private-upstreams")
+		allowPrivate := true
+		proxy.Spec.InsecureOptions = &proxyv1alpha1.PraxisInsecureOptions{AllowPrivateUpstreams: &allowPrivate}
+		createProxy(ctx, proxy)
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			cm := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Name:      proxy.Name + "-config",
+				Namespace: proxy.Namespace,
+			}, cm)).To(Succeed())
+			gom.Expect(cm.Data["config.yaml"]).To(ContainSubstring("allow_private_upstreams: true"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
 	It("should not adopt a pre-existing ConfigMap it does not control", func(ctx context.Context) {
 		const proxyName = "adopt-guard"
 		// A user-managed ConfigMap already occupies the name the controller

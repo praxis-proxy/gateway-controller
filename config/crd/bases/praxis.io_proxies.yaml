@@ -506,6 +506,13 @@ spec:
                     description: allowPrivateEndpoints permits routing to RFC 1918
                       addresses.
                     type: boolean
+                  allowPrivateUpstreams:
+                    description: |-
+                      allowPrivateUpstreams permits all upstream hostnames and filter callouts (such as
+                      MCP and Files servers) that resolve to private, loopback, or other reserved addresses.
+                      For upstream hostnames, prefer the narrower load_balancer cluster setting
+                      trusted_private_endpoints.
+                    type: boolean
                   allowPublicAdmin:
                     description: |-
                       allowPublicAdmin permits the admin interface to bind non-loopback
