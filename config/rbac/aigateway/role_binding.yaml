@@ -1,0 +1,15 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aigateway-manager-rolebinding
+  labels:
+    app.kubernetes.io/name: gateway-controller
+    app.kubernetes.io/managed-by: kustomize
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: aigateway-manager-role
+subjects:
+  - kind: ServiceAccount
+    name: controller-manager
+    namespace: system

@@ -1,9 +1,10 @@
-package controller
+package aigateway
 
 import (
 	"context"
 	"fmt"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -86,14 +87,21 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	// Tenant turns out to have the stronger claim.
 	owner := resolveNamespaceOwner(tenants.Items)
 	if owner == nil || owner.Name == tenant.Name {
-		setCondition(&tenant.Status.Conditions, aigatewayv1alpha1.ConditionTypeReady,
-			metav1.ConditionTrue, aigatewayv1alpha1.ReasonReady,
-			"Tenant owns its namespace", tenant.Generation)
+		meta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
+			Type:               aigatewayv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionTrue,
+			ObservedGeneration: tenant.Generation,
+			Reason:             aigatewayv1alpha1.ReasonReady,
+			Message:            "Tenant owns its namespace",
+		})
 	} else {
-		setCondition(&tenant.Status.Conditions, aigatewayv1alpha1.ConditionTypeReady,
-			metav1.ConditionFalse, aigatewayv1alpha1.ReasonConflict,
-			fmt.Sprintf("Namespace %s is owned by Tenant %s", tenant.Namespace, owner.Name),
-			tenant.Generation)
+		meta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
+			Type:               aigatewayv1alpha1.ConditionTypeReady,
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: tenant.Generation,
+			Reason:             aigatewayv1alpha1.ReasonConflict,
+			Message:            fmt.Sprintf("Namespace %s is owned by Tenant %s", tenant.Namespace, owner.Name),
+		})
 	}
 
 	if err := r.Status().Patch(ctx, &tenant, patch); err != nil {

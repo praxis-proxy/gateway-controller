@@ -1,0 +1,24 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aigateway-manager-role
+rules:
+- apiGroups:
+  - aigateway.praxis.io
+  resources:
+  - aigateways
+  - tenants
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - aigateway.praxis.io
+  resources:
+  - aigateways/status
+  - tenants/status
+  verbs:
+  - get
+  - patch
+  - update

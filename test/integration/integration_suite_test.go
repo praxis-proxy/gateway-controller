@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/praxis-proxy/gateway-controller/internal/controller"
+	"github.com/praxis-proxy/gateway-controller/internal/controller/aigateway"
 	"github.com/praxis-proxy/gateway-controller/test/utils"
 )
 
@@ -50,14 +51,14 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("setup policy reconciler: %v", err)
 	}
 
-	if err := (&controller.TenantReconciler{
+	if err := (&aigateway.TenantReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		t.Fatalf("setup tenant reconciler: %v", err)
 	}
 
-	if err := (&controller.AIGatewayReconciler{
+	if err := (&aigateway.AIGatewayReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {

@@ -24,24 +24,6 @@ rules:
   verbs:
   - get
 - apiGroups:
-  - aigateway.praxis.io
-  resources:
-  - aigateways
-  - tenants
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - aigateway.praxis.io
-  resources:
-  - aigateways/status
-  - tenants/status
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
   - apps
   resources:
   - deployments
