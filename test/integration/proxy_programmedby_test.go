@@ -191,6 +191,94 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 
+	It("should prune the proxy from ProgrammedBy when the proxy is deleted", func(ctx context.Context) {
+		policy := &praxisv1alpha1.Policy{
+			ObjectMeta: metav1.ObjectMeta{
+				GenerateName: "pruned-policy-",
+				Namespace:    "default",
+			},
+			Spec: praxisv1alpha1.PolicySpec{
+				Document: "engine_settings:\n  log_level: info\n",
+			},
+		}
+		createPolicy(ctx, policy)
+
+		proxy := proxyReferencingPolicy("pruned", policy.Name)
+		createProxy(ctx, proxy)
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			_, tracked, cond := getProgrammedByPolicy(ctx, policy)
+			gom.Expect(tracked).To(ConsistOf(proxy.Namespace + "/" + proxy.Name))
+			gom.Expect(cond).NotTo(BeNil())
+			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+			gom.Expect(cond.Reason).To(Equal("Rendered"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		// Only the policy reconcile mapped from the delete event can
+		// prune the entry; the bounded window proves the mapping
+		// converges without waiting for the informer resync.
+		Expect(k8sClient.Delete(ctx, proxy)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			_, tracked, cond := getProgrammedByPolicy(ctx, policy)
+			gom.Expect(tracked).To(BeEmpty())
+			gom.Expect(cond).NotTo(BeNil())
+			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			gom.Expect(cond.Reason).To(Equal("NotRendered"))
+			gom.Expect(cond.ObservedGeneration).NotTo(BeZero())
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should keep the Programmed condition on the remaining proxy when another is deleted", func(ctx context.Context) {
+		policy := &praxisv1alpha1.Policy{
+			ObjectMeta: metav1.ObjectMeta{
+				GenerateName: "shared-delete-policy-",
+				Namespace:    "default",
+			},
+			Spec: praxisv1alpha1.PolicySpec{
+				Document: "engine_settings:\n  log_level: info\n",
+			},
+		}
+		createPolicy(ctx, policy)
+
+		deleted := proxyReferencingPolicy("deleted", policy.Name)
+		createProxy(ctx, deleted)
+		retained := proxyReferencingPolicy("survivor", policy.Name)
+		createProxy(ctx, retained)
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			_, tracked, cond := getProgrammedByPolicy(ctx, policy)
+			gom.Expect(tracked).To(ConsistOf(
+				deleted.Namespace+"/"+deleted.Name,
+				retained.Namespace+"/"+retained.Name,
+			))
+			gom.Expect(cond).NotTo(BeNil())
+			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+			gom.Expect(cond.Reason).To(Equal("Rendered"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		Expect(k8sClient.Delete(ctx, deleted)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			_, tracked, cond := getProgrammedByPolicy(ctx, policy)
+			gom.Expect(tracked).To(ConsistOf(retained.Namespace + "/" + retained.Name))
+			gom.Expect(cond).NotTo(BeNil())
+			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+			gom.Expect(cond.Reason).To(Equal("Rendered"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		// Deleting the last referencing proxy flips the condition.
+		Expect(k8sClient.Delete(ctx, retained)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			_, tracked, cond := getProgrammedByPolicy(ctx, policy)
+			gom.Expect(tracked).To(BeEmpty())
+			gom.Expect(cond).NotTo(BeNil())
+			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			gom.Expect(cond.Reason).To(Equal("NotRendered"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
 	It("should re-render a policy that is deleted and recreated", func(ctx context.Context) {
 		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{

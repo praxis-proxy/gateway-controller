@@ -75,12 +75,13 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, "", err
 	}
 	// Policy status has two writers: this controller owns Accepted,
-	// EffectiveRevision and UsedBy, while the proxy controller writes
-	// ProgrammedBy and the Programmed condition. A merge patch
-	// replaces the conditions list wholesale, so a patch computed from
-	// a read that predates the other writer's write would erase its
-	// condition. The optimistic lock turns that into a conflict the
-	// workqueue retries from a fresh read.
+	// EffectiveRevision and UsedBy and prunes ProgrammedBy and the
+	// Programmed condition for gone references, while the proxy
+	// controller claims renders in ProgrammedBy and the Programmed
+	// condition. A merge patch replaces the conditions list wholesale,
+	// so a patch computed from a read that predates the other writer's
+	// write would erase its condition. The optimistic lock turns that
+	// into a conflict the workqueue retries from a fresh read.
 	patch := client.MergeFromWithOptions(policy.DeepCopy(), client.MergeFromWithOptimisticLock{})
 
 	log.V(1).Info("reconciling policy")
@@ -126,6 +127,14 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 	slices.Sort(usedBy)
 	policy.Status.UsedBy = usedBy
 
+	// Prune ProgrammedBy entries whose proxy no longer references
+	// the policy, reusing the referencing list UsedBy is computed
+	// from. The Proxy watch and this List share one informer, which
+	// drops a deleted proxy before distributing the delete event, so
+	// the prune runs on the reconcile the delete itself enqueues;
+	// unobserved deletes heal at the informer resync, like UsedBy.
+	pruneProgrammedBy(&policy, usedBy)
+
 	if err := r.Status().Patch(ctx, &policy, patch); err != nil {
 		r.recorder().recordPolicyStatusConflict(writerPolicy, err)
 		return ctrl.Result{}, "", err
@@ -135,6 +144,33 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, outcomeInvalidDocument, nil
 	}
 	return ctrl.Result{}, outcomeSucceeded, nil
+}
+
+// pruneProgrammedBy drops ProgrammedBy entries whose proxy does not
+// reference the policy, and reports Programmed=False/NotRendered —
+// the proxy writer's vocabulary — when the list empties. Entries
+// whose proxies still reference the policy are kept: only the proxy
+// controller observes a render, so only it may claim one.
+func pruneProgrammedBy(policy *praxisv1alpha1.Policy, referencing []string) {
+	referenced := make(map[string]bool, len(referencing))
+	for _, key := range referencing {
+		referenced[key] = true
+	}
+	remaining := slices.DeleteFunc(slices.Clone(policy.Status.ProgrammedBy),
+		func(entry string) bool { return !referenced[entry] })
+	if len(remaining) == len(policy.Status.ProgrammedBy) {
+		return
+	}
+	policy.Status.ProgrammedBy = remaining
+	if len(remaining) == 0 {
+		apimeta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+			Type:               praxisv1alpha1.ConditionTypeProgrammed,
+			Status:             metav1.ConditionFalse,
+			Reason:             "NotRendered",
+			Message:            "Policy is not rendered into any published proxy configuration",
+			ObservedGeneration: policy.Generation,
+		})
+	}
 }
 
 func (r *PolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
