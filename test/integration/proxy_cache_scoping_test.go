@@ -13,13 +13,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/praxis-proxy/gateway-controller/internal/controller"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 
 	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // These specs pin the resource-access wiring the manager runs with
-// (controller.ManagerOptions): child informers are scoped on the
+// (praxis.ManagerOptions): child informers are scoped on the
 // managed-by label, and Secrets plus children are read through the
 // direct path, not the scoped cache. A child read that went through
 // the scoped cache would report the objects below as absent, so these
@@ -100,7 +100,7 @@ var _ = Describe("Cache scoping and direct child reads", func() {
 		// a blind create — proves the child read saw the foreign
 		// object, which only the direct path does: the scoped cache
 		// reports the unlabeled ConfigMap as absent.
-		reconciler := &controller.ProxyReconciler{
+		reconciler := &praxis.ProxyReconciler{
 			Client: mgrClient,
 			Scheme: mgrClient.Scheme(),
 		}

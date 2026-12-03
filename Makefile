@@ -32,16 +32,19 @@ help: ## Display this help.
 ##@ Development
 
 # RBAC is generated once per API layer rather than once for the whole tree.
-# controller-gen selects markers by package, so the non-recursive core path
-# excludes ./internal/controller/aigateway and the core role stays byte for
-# byte the one main generates. That keeps config/rbac/role.yaml out of every
-# main-into-aigateway merge.
+# The two layers are sibling packages, so each path selects one of them
+# without having to exclude the other.
+#
+# The core path is the same one a downstream controller importing this layer
+# runs, which makes config/rbac/role.yaml the reference copy of the core
+# role: a change to core's RBAC markers shows up there for review before it
+# can reach a consumer.
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
 	$(CONTROLLER_GEN) crd paths="./..." output:crd:artifacts:config=config/crd/bases
-	$(CONTROLLER_GEN) rbac:roleName=manager-role paths="./internal/controller" \
+	$(CONTROLLER_GEN) rbac:roleName=manager-role paths="./pkg/controller/praxis/..." \
 		output:rbac:artifacts:config=config/rbac
-	$(CONTROLLER_GEN) rbac:roleName=aigateway-manager-role paths="./internal/controller/aigateway" \
+	$(CONTROLLER_GEN) rbac:roleName=aigateway-manager-role paths="./pkg/controller/aigateway/..." \
 		output:rbac:artifacts:config=config/rbac/aigateway
 
 .PHONY: generate
@@ -122,7 +125,7 @@ test: verify lint lint-extra test-unit test-integration kind-up test-e2e ## Run 
 # Unit tests are hermetic: no cluster, no envtest binaries, no network.
 .PHONY: test-unit
 test-unit: ## Run unit tests.
-	go test -race -v $(GO_TEST_FLAGS) ./api/... ./cmd/... ./internal/...
+	go test -race -v $(GO_TEST_FLAGS) ./api/... ./cmd/... ./pkg/...
 
 .PHONY: test-integration
 test-integration: manifests generate setup-envtest ginkgo ## Run integration tests against envtest.
@@ -161,8 +164,8 @@ coverage: setup-envtest ## Run unit and integration tests with coverage.
 		echo "ERROR: envtest reported no asset path for Kubernetes $$K8S_VERSION"; exit 1; \
 	fi; \
 	export KUBEBUILDER_ASSETS; \
-	go test -coverprofile=cover.out -covermode=atomic -coverpkg=./api/...,./internal/... \
-		./api/... ./cmd/... ./internal/... ./test/integration/... && \
+	go test -coverprofile=cover.out -covermode=atomic -coverpkg=./api/...,./pkg/... \
+		./api/... ./cmd/... ./pkg/... ./test/integration/... && \
 	go tool cover -func=cover.out | tail -1
 
 KIND_CONFIG ?= hack/kind-config.yaml

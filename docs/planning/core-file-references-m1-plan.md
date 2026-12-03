@@ -80,8 +80,8 @@ type FileSourceRef struct {
 ## Task 1B — URI parsing, path rendering, projection planning (pure)
 
 **Files:**
-- Create: `internal/controller/filerefs.go`
-- Test: `internal/controller/filerefs_test.go`
+- Create: `pkg/controller/praxis/filerefs.go`
+- Test: `pkg/controller/praxis/filerefs_test.go`
 
 **Interfaces — Consumes:** `FileReference` (1A). **Produces:**
 ```go
@@ -120,7 +120,7 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
   - `filePath`: builds the metering example path exactly; errors on a source name containing `..` or `/` that escapes the root.
   - `planProjections`: two refs to one Secret (keys `a`,`b`) → one projection, Keys `[a b]`; one keyed + one whole → WholeSource true; same-name Secret and ConfigMap → error.
 
-- [x] **Step 2 — Run, verify fail:** `go test ./internal/controller/ -run TestFileRefs -v`. Expected: FAIL (undefined).
+- [x] **Step 2 — Run, verify fail:** `go test ./pkg/controller/praxis/ -run TestFileRefs -v`. Expected: FAIL (undefined).
 
 - [x] **Step 3 — Implement** `filerefs.go`. Path safety: build from validated parts, then verify `strings.HasPrefix(cleaned, root+"/")`; reject rather than clean.
 
@@ -142,8 +142,8 @@ in-place hot reload; mount-changing edits get a fresh ConfigMap + rollout with t
 old ConfigMap untouched.
 
 **Files:**
-- Modify: `internal/controller/proxy_controller.go` (`configMapName` → incorporates a mount-layout hash; `reconcileConfigMap`; `reconcileDeployment`/`buildPodTemplate` reference the layout-keyed name; prune orphaned controller-owned config ConfigMaps)
-- Modify: `internal/controller/helpers.go` or `filerefs.go` (`mountLayoutRevision` — stable hash of the pod mount layout, independent of config content)
+- Modify: `pkg/controller/praxis/proxy_controller.go` (`configMapName` → incorporates a mount-layout hash; `reconcileConfigMap`; `reconcileDeployment`/`buildPodTemplate` reference the layout-keyed name; prune orphaned controller-owned config ConfigMaps)
+- Modify: `pkg/controller/praxis/helpers.go` or `filerefs.go` (`mountLayoutRevision` — stable hash of the pod mount layout, independent of config content)
 - Test: `proxy_controller_test.go`, `proxy_hot_reload_test.go`
 
 **Interfaces — Consumes:** `sourceProjection` (1B, empty in this task — fed by 1D/1E). **Produces:**
@@ -161,7 +161,7 @@ func configMapName(proxy *praxisv1alpha1.Proxy, layoutRev string) string
   - a mount-layout change (today: adding a TLS listener) produces a **new** ConfigMap name, a rollout, and prunes the previous controller-owned config ConfigMap once unused.
   - a Proxy with no file refs keeps the existing `<proxy>-config` name (no migration churn).
 
-- [ ] **Step 2 — Run, verify fail:** `go test ./internal/controller/ -run 'Rollout|ConfigRevision|MountLayout' -v`.
+- [ ] **Step 2 — Run, verify fail:** `go test ./pkg/controller/praxis/ -run 'Rollout|ConfigRevision|MountLayout' -v`.
 
 - [ ] **Step 3 — Implement** the layout hash + layout-keyed ConfigMap name + orphan prune. Keep explicit API-server defaults so unchanged reconciles don't churn the Deployment.
 
@@ -174,10 +174,10 @@ func configMapName(proxy *praxisv1alpha1.Proxy, layoutRev string) string
 ## Task 1D — Inline-filter steel thread (end-to-end)
 
 **Files:**
-- Modify: `internal/controller/proxy_config.go` (`renderFilterEntry` signature gains `chain string`; resolve inline `Files`, rewrite URI values in decoded config; append to `rendered.Projections`)
-- Modify: `internal/controller/proxy_controller.go` (`buildVolumes`, `buildPodTemplate`, `reconcileDeployment` thread the projection plan into volumes **and** the 1C mount-layout key; `resolveReferences` reports inline file refs)
-- Modify: `internal/controller/proxy_config.go` (`renderedConfig.Projections []sourceProjection`)
-- Test: `internal/controller/proxy_config_test.go`, `proxy_controller_test.go`, `test/e2e/...`
+- Modify: `pkg/controller/praxis/proxy_config.go` (`renderFilterEntry` signature gains `chain string`; resolve inline `Files`, rewrite URI values in decoded config; append to `rendered.Projections`)
+- Modify: `pkg/controller/praxis/proxy_controller.go` (`buildVolumes`, `buildPodTemplate`, `reconcileDeployment` thread the projection plan into volumes **and** the 1C mount-layout key; `resolveReferences` reports inline file refs)
+- Modify: `pkg/controller/praxis/proxy_config.go` (`renderedConfig.Projections []sourceProjection`)
+- Test: `pkg/controller/praxis/proxy_config_test.go`, `proxy_controller_test.go`, `test/e2e/...`
 
 **Interfaces — Consumes:** 1B functions/types, 1C `mountLayoutRevision`/`configMapName`. **Produces:**
 ```go
@@ -196,7 +196,7 @@ func buildVolumes(proxy *Proxy, projections []sourceProjection) ([]corev1.Volume
   - `buildVolumes` emits a read-only mount (mode 0644) at `chainFilesRoot/<ns>/<source>`; keyed ref uses volume `items`; whole-source mounts the directory.
   - deterministic, DNS-1123 volume names ≤63 chars, stable across reconciles.
 
-- [ ] **Step 2 — Run, verify fail:** `go test ./internal/controller/ -run 'TestRenderFilterEntry|TestBuildVolumes|TestRewrite' -v`. Expected: FAIL.
+- [ ] **Step 2 — Run, verify fail:** `go test ./pkg/controller/praxis/ -run 'TestRenderFilterEntry|TestBuildVolumes|TestRewrite' -v`. Expected: FAIL.
 
 - [ ] **Step 3 — Implement** render rewrite + projection recording + volume building. Thread `projections` through `reconcileDeployment → buildPodTemplate → buildVolumes`. Keep explicit API-server defaults (defaultMode) so an unchanged reconcile does not churn the Deployment (see `TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate`).
 
@@ -219,8 +219,8 @@ Closes the gap where `PolicyDocuments` are rendered then discarded.
 
 **Files:**
 - Add: `chainPoliciesRoot(chain string) string` in `filerefs.go` (deferred from 1B; `<filterChainsRoot>/<chain>/policies`)
-- Modify: `internal/controller/proxy_config.go` (`policyConfigPath` → per-chain `chainPoliciesRoot(chain)/<ns>/<name>.yaml`; pass chain into `renderFilterEntry`)
-- Modify: `internal/controller/proxy_controller.go` (reconcile a ConfigMap holding the rendered documents; mount at `chainPoliciesRoot` per chain — this mount feeds the 1C layout key)
+- Modify: `pkg/controller/praxis/proxy_config.go` (`policyConfigPath` → per-chain `chainPoliciesRoot(chain)/<ns>/<name>.yaml`; pass chain into `renderFilterEntry`)
+- Modify: `pkg/controller/praxis/proxy_controller.go` (reconcile a ConfigMap holding the rendered documents; mount at `chainPoliciesRoot` per chain — this mount feeds the 1C layout key)
 - Test: `proxy_config_test.go`, `proxy_controller_test.go`, `test/e2e/...`
 
 **Interfaces — Consumes:** `renderedConfig.PolicyDocuments` (keyed by per-chain path), `chainFilesRoot` (1B), 1C layout keying.
@@ -244,7 +244,7 @@ Closes the gap where `PolicyDocuments` are rendered then discarded.
 ## Task 1E-ii — `Policy.spec.files` + document rewrite
 
 **Files:**
-- Modify: `internal/controller/proxy_config.go` (parse `policy.Spec.Document` YAML, rewrite `praxis://files/<name>` against `policy.Spec.Files`, record projections; same-ns guard)
+- Modify: `pkg/controller/praxis/proxy_config.go` (parse `policy.Spec.Document` YAML, rewrite `praxis://files/<name>` against `policy.Spec.Files`, record projections; same-ns guard)
 - Test: `proxy_config_test.go`, envtest, `test/e2e/...`
 
 **Interfaces — Consumes:** `rewriteFileURIs` (1D), `planProjections` (1B), 1E-i publication.
@@ -273,7 +273,7 @@ Closes the gap where `PolicyDocuments` are rendered then discarded.
 
 **Files:**
 - Modify: manager/cache setup (`cmd/main.go` or wherever `ctrl.Options`/cache is built)
-- Modify: `internal/controller/proxy_controller.go` (`SetupWithManager` watches + mapping handlers; label referenced sources during reconcile)
+- Modify: `pkg/controller/praxis/proxy_controller.go` (`SetupWithManager` watches + mapping handlers; label referenced sources during reconcile)
 - Test: `proxy_controller_test.go` (envtest)
 
 **Interfaces — Consumes:** reconcile's resolved source set (1D inline, 1E policy).

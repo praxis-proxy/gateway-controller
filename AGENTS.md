@@ -10,6 +10,27 @@ A Kubernetes controller managing gateway policies and
 configuration, written in Go. It implements the control
 plane for AI Gateway data plane implementations.
 
+## Layout
+
+Two API layers, each with its API types and its controllers in
+matching directories:
+
+| Layer | API | Controllers | Group |
+| --- | --- | --- | --- |
+| Praxis | `api/praxis/v1alpha1` | `pkg/controller/praxis` | `praxis.io` |
+| AI Gateway | `api/aigateway/v1alpha1` | `pkg/controller/aigateway` | `aigateway.praxis.io` |
+
+The AI Gateway layer is a facade that lowers to the praxis API, so the
+dependency runs one way only: **the praxis layer must never import
+anything under `aigateway`.** A `depguard` rule in `.golangci.yml`
+enforces this; put shared code in the praxis layer, not the other way
+round.
+
+New praxis controller code belongs under `pkg/controller/praxis`, not a
+sibling of it. RBAC is generated per layer from recursive paths
+(`./pkg/controller/praxis/...`), so a `+kubebuilder:rbac` marker only
+reaches `config/rbac/role.yaml` if it lives inside the layer directory.
+
 ## Requirements
 
 - Go 1.20+

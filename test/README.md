@@ -8,11 +8,11 @@ scopes.
 The repository ships two API layers, and the tests are organised around that
 split:
 
-- **Core** (`praxis.io`): Proxy, Policy. The gateway runtime and its
-  configuration. This is the layer `main` carries.
+- **Praxis** (`praxis.io`): Proxy, Policy. The gateway runtime and its
+  configuration.
 - **AI Gateway** (`aigateway.praxis.io`): Tenant, AIGateway, ModelProvider,
-  Model and the rest of the v1alpha1 design. Developed on the `aigateway`
-  branch.
+  Model and the rest of the v1alpha1 design. A facade that lowers to the
+  praxis layer.
 
 Both layers are user-facing. Neither is an implementation detail of the other,
 and both earn e2e scenarios of their own.

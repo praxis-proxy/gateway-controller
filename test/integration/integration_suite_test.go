@@ -11,8 +11,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/praxis-proxy/gateway-controller/internal/controller"
-	"github.com/praxis-proxy/gateway-controller/internal/controller/aigateway"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 	"github.com/praxis-proxy/gateway-controller/test/utils"
 )
 
@@ -46,7 +46,7 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("release metrics port: %v", err)
 	}
 
-	mgr, err := ctrl.NewManager(cfg, controller.ManagerOptions(
+	mgr, err := ctrl.NewManager(cfg, praxis.ManagerOptions(
 		utils.NewScheme(t), metricsLn.Addr().String(), "", false))
 	if err != nil {
 		t.Fatalf("create manager: %v", err)
@@ -55,7 +55,7 @@ func TestIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	if err := (&controller.ProxyReconciler{
+	if err := (&praxis.ProxyReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
@@ -64,7 +64,7 @@ func TestIntegration(t *testing.T) {
 
 	// Registers IndexPolicyRef as a side effect, so the index is not set
 	// up separately here: installing it twice is an indexer conflict.
-	if err := (&controller.PolicyReconciler{
+	if err := (&praxis.PolicyReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {

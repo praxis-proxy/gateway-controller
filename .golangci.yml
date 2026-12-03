@@ -57,6 +57,18 @@ linters:
           deny:
             - pkg: sort
               desc: Should be replaced with slices package
+        # The praxis layer can be imported as a library by downstream
+        # controllers, so it must not reach up into the aigateway layer.
+        # Keeping the edge one-way is what makes the layers separable.
+        core-must-not-import-aigateway:
+          files:
+            - "**/api/praxis/**"
+            - "**/pkg/controller/praxis/**"
+          deny:
+            - pkg: github.com/praxis-proxy/gateway-controller/api/aigateway
+              desc: the praxis layer must not depend on the aigateway API
+            - pkg: github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway
+              desc: the praxis layer must not depend on the aigateway controllers
     revive:
       rules:
         - name: comment-spacings
@@ -74,7 +86,7 @@ linters:
       - linters:
           - dupl
           - lll
-        path: internal/*
+        path: pkg/*
       # Tests stay explicit: a repeated literal reads better inline than
       # hoisted to a constant the reader has to go and look up.
       - linters:

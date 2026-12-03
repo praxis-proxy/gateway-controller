@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
-	"github.com/praxis-proxy/gateway-controller/internal/controller"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 )
 
 const proxyReconcileTimeout = 5 * time.Second
@@ -1328,7 +1328,7 @@ var _ = Describe("Proxy Controller", func() {
 			return err != nil
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(BeTrue())
 
-		reconciler := &controller.ProxyReconciler{
+		reconciler := &praxis.ProxyReconciler{
 			Client: mgrClient,
 			Scheme: mgrClient.Scheme(),
 		}

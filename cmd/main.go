@@ -13,8 +13,8 @@ import (
 
 	aigatewayv1alpha1 "github.com/praxis-proxy/gateway-controller/api/aigateway/v1alpha1"
 	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
-	"github.com/praxis-proxy/gateway-controller/internal/controller"
-	"github.com/praxis-proxy/gateway-controller/internal/controller/aigateway"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 )
 
 var scheme = runtime.NewScheme()
@@ -44,14 +44,14 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	setupLog := ctrl.Log.WithName("setup")
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), controller.ManagerOptions(
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), praxis.ManagerOptions(
 		scheme, metricsAddr, probeAddr, enableLeaderElection))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
 	}
 
-	if err = (&controller.ProxyReconciler{
+	if err = (&praxis.ProxyReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
@@ -59,7 +59,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = (&controller.PolicyReconciler{
+	if err = (&praxis.PolicyReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {

@@ -1,4 +1,4 @@
-package controller
+package praxis
 
 // Operator-facing metrics (#124).
 //

@@ -98,35 +98,35 @@ cross-namespace.
 
 ### PR 1b — URI parsing, path rendering, projection planning (pure)
 
-- **Files:** new `internal/controller/filerefs.go` + test.
+- **Files:** new `pkg/controller/praxis/filerefs.go` + test.
 - **Scope:** parse `praxis://files/<name>` and `praxis://files` (reject extra segments, trailing slash, query, fragment, unknown name); `filesRoot(chain)` / `filePath(chain, ns, source, key)`; path-safety check; build a per-chain projection plan from a `files` list (key union, whole-source precedence, same-name Secret/ConfigMap collision detection).
 - **Acceptance:** table-driven unit tests for every URI form, path output, traversal/collision rejection. No k8s client.
 - **Deps:** 1a (types). **Boundary:** pure functions; not wired into reconcile.
 
 ### PR 1c — Mount-layout-keyed config revision isolation
 
-- **Files:** `internal/controller/proxy_controller.go` (`configMapName` → keyed on mount layout; `reconcileConfigMap`; `reconcileDeployment` references the layout revision; orphan cleanup), `internal/controller/helpers.go`/`filerefs.go` (compute the mount-layout key, independent of config content).
+- **Files:** `pkg/controller/praxis/proxy_controller.go` (`configMapName` → keyed on mount layout; `reconcileConfigMap`; `reconcileDeployment` references the layout revision; orphan cleanup), `pkg/controller/praxis/helpers.go`/`filerefs.go` (compute the mount-layout key, independent of config content).
 - **Scope:** behaviour-preserving refactor that lands *before* any file mount. The config ConfigMap name incorporates a hash of the pod's **mount layout** (today: config volume + per-listener TLS). Mount-compatible config edits keep the name → in-place update → hot reload unchanged. Mount-changing edits (currently a TLS-listener change) get a fresh ConfigMap + rollout, old ConfigMap untouched; prune orphaned controller-owned config revisions. No file projections yet — 1d feeds file mounts into the same layout key and gets isolation for free.
 - **Acceptance:** unit/envtest — config-only edit does **not** change the ConfigMap name and does not roll (preserves `TestReconcileProxy_RolloutTriggers`); a mount-layout change produces a new ConfigMap name + rollout and cleans up the old one. Existing hot-reload tests still pass.
 - **Deps:** 1a. **Boundary:** mechanism only; file volumes added in 1d.
 
 ### PR 1d — Inline-filter steel thread, end-to-end
 
-- **Files:** `internal/controller/proxy_config.go` (`renderFilterEntry` — resolve inline `Files`, rewrite URI values in decoded config, record projection), `internal/controller/proxy_controller.go` (`buildVolumes` — emit per-chain Secret/ConfigMap volumes+mounts, feeding the 1c mount-layout key; `resolveReferences` — report inline file refs), e2e test.
+- **Files:** `pkg/controller/praxis/proxy_config.go` (`renderFilterEntry` — resolve inline `Files`, rewrite URI values in decoded config, record projection), `pkg/controller/praxis/proxy_controller.go` (`buildVolumes` — emit per-chain Secret/ConfigMap volumes+mounts, feeding the 1c mount-layout key; `resolveReferences` — report inline file refs), e2e test.
 - **Scope:** same-namespace `secretRef`/`configMapRef`, with-key and whole-source; mount read-only mode 0644 under the chain `files` root; `ResolvedRefs` for missing source/key. Adding/removing a file mount flows through 1c isolation (new revision + rollout, old pods consistent).
 - **Acceptance:** unit — config rewrite + volume building; envtest — `ResolvedRefs` true/false paths; mount-adding edit creates a new config revision + rollout (no old-pod poisoning); **e2e** — proxy + same-ns secret → resolved path present and file readable in the Praxis container.
 - **Deps:** 1a, 1b, 1c. **Boundary:** no Policy, no cross-ns. *May split config-rewrite vs volume-building if >750.*
 
 ### PR 1e — Policy-document publication + `Policy.spec.files` + document rewrite
 
-- **Files:** `internal/controller/proxy_controller.go` (publish `rendered.PolicyDocuments` to a ConfigMap and mount at the per-chain `policies` path — closes the never-implemented gap; the policy mount feeds the 1c layout key), `internal/controller/proxy_config.go` (`policyConfigPath` → per-chain; parse `spec.document`, resolve `praxis://files/<name>` against `Policy.spec.files`, rewrite rendered copy, leave stored doc unchanged), e2e.
+- **Files:** `pkg/controller/praxis/proxy_controller.go` (publish `rendered.PolicyDocuments` to a ConfigMap and mount at the per-chain `policies` path — closes the never-implemented gap; the policy mount feeds the 1c layout key), `pkg/controller/praxis/proxy_config.go` (`policyConfigPath` → per-chain; parse `spec.document`, resolve `praxis://files/<name>` against `Policy.spec.files`, rewrite rendered copy, leave stored doc unchanged), e2e.
 - **Scope:** the M1 restriction applies **only to a Policy that declares `spec.files`**: if such a Policy is consumed from another namespace, its files can't be mounted in M1 (copies are M2) → report unresolved. A cross-namespace Policy **without** `files` keeps rendering exactly as today — M1 must not regress it. A same-namespace Policy's `files` resolve in its own namespace. `ResolvedRefs` reports missing Policy source/key, same as inline. Repeated Policy use within a chain shares one rendered copy.
 - **Acceptance:** unit — document rewrite, stored-doc unchanged; envtest — same-ns Policy files resolve; a files-declaring cross-ns Policy reports unresolved **while a no-files cross-ns Policy still renders** (`TestRenderProxyConfig_PolicyRef` stays green); missing Policy source/key → `ResolvedRefs=false`; **e2e** — Policy with `spec.files` consumed via a Proxy, policy file mounted and readable.
 - **Deps:** 1b, 1c, 1d (shared projection/mount + isolation). **Boundary:** same-ns **file sources** only; existing cross-ns Policy references without files are untouched. *Likely two PRs: (i) policy-doc publication+mount, (ii) `spec.files` rewrite.*
 
 ### PR 1f — Label-informer watch + late-source retry
 
-- **Files:** manager cache setup (`cmd/` / manager wiring), `internal/controller/proxy_controller.go` (`SetupWithManager` watches + mapping handlers; label referenced sources during reconcile).
+- **Files:** manager cache setup (`cmd/` / manager wiring), `pkg/controller/praxis/proxy_controller.go` (`SetupWithManager` watches + mapping handlers; label referenced sources during reconcile).
 - **Scope:** Secret informer `ByObject` with label selector + `DisableFor` Secrets (direct reads during reconcile), per [#93 comment](https://github.com/praxis-proxy/gateway-controller/issues/93#issuecomment); ConfigMap watch; map source events → referencing Proxies/Policies; requeue/discovery so a later-created, later-labelled source resolves without a Proxy edit.
 - **Acceptance:** envtest — create a Proxy with a missing source (`ResolvedRefs=false`), then create the source and assert reconcile resolves without editing the Proxy; assert status-only writes don't fan out.
 - **Deps:** 1d, 1e. **Boundary:** same-ns sources only (cross-ns watch → M2). Note: for a normal (non-subPath) Secret/ConfigMap volume, Kubernetes *does* eventually update the mounted file content on an already-mounted source; what M1 does **not** provide is the filter *applying* that change (reload refinements are M3). Watch value here is status accuracy + initial availability + re-render on source change.
