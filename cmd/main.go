@@ -11,8 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	aigatewayv1alpha1 "github.com/praxis-proxy/gateway-controller/api/aigateway/v1alpha1"
-	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
 	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 )
@@ -21,8 +19,8 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(praxisv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(aigatewayv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(praxis.AddToScheme(scheme))
+	utilruntime.Must(aigateway.AddToScheme(scheme))
 }
 
 func main() {
@@ -51,35 +49,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = (&praxis.ProxyReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "Proxy")
+	if err = praxis.AddToManager(mgr, praxis.Options{}); err != nil {
+		setupLog.Error(err, "unable to add praxis controllers")
 		os.Exit(1)
 	}
 
-	if err = (&praxis.PolicyReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "Policy")
-		os.Exit(1)
-	}
-
-	if err = (&aigateway.AIGatewayReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "AIGateway")
-		os.Exit(1)
-	}
-
-	if err = (&aigateway.TenantReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "Tenant")
+	if err = aigateway.AddToManager(mgr, aigateway.Options{}); err != nil {
+		setupLog.Error(err, "unable to add aigateway controllers")
 		os.Exit(1)
 	}
 

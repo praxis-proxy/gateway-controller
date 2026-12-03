@@ -55,34 +55,17 @@ func TestIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	if err := (&praxis.ProxyReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		t.Fatalf("setup proxy reconciler: %v", err)
+	// Both layers register through the same entry point a downstream
+	// controller uses, so the suite covers the supported wiring rather than
+	// a parallel copy of it. The praxis call installs the field indexes as a
+	// side effect, which is why they are not set up separately here:
+	// installing them twice is an indexer conflict.
+	if err := praxis.AddToManager(mgr, praxis.Options{}); err != nil {
+		t.Fatalf("add praxis controllers: %v", err)
 	}
 
-	// Registers IndexPolicyRef as a side effect, so the index is not set
-	// up separately here: installing it twice is an indexer conflict.
-	if err := (&praxis.PolicyReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		t.Fatalf("setup policy reconciler: %v", err)
-	}
-
-	if err := (&aigateway.TenantReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		t.Fatalf("setup tenant reconciler: %v", err)
-	}
-
-	if err := (&aigateway.AIGatewayReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		t.Fatalf("setup aigateway reconciler: %v", err)
+	if err := aigateway.AddToManager(mgr, aigateway.Options{}); err != nil {
+		t.Fatalf("add aigateway controllers: %v", err)
 	}
 
 	go func() {
