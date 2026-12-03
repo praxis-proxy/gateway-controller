@@ -35,10 +35,10 @@ help: ## Display this help.
 # The two layers are sibling packages, so each path selects one of them
 # without having to exclude the other.
 #
-# The core path is the same one a downstream controller importing this layer
-# runs, which makes config/rbac/role.yaml the reference copy of the core
-# role: a change to core's RBAC markers shows up there for review before it
-# can reach a consumer.
+# The praxis core path is the same one a downstream controller importing
+# this layer runs, which makes config/rbac/role.yaml the reference copy of
+# the praxis core role: a change to its RBAC markers shows up there for
+# review before it can reach a consumer.
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
 	$(CONTROLLER_GEN) crd paths="./..." output:crd:artifacts:config=config/crd/bases
@@ -66,8 +66,18 @@ verify-generate: generate ## Fail if generated deepcopy code is not committed.
 verify-tidy: tidy ## Fail if go.mod or go.sum are not tidy.
 	$(call verify-clean,go.mod go.sum,tidy)
 
+# The praxis core layer can be imported as a library by downstream controllers
+# (docs/PRAXIS_CORE_IMPORT.md). examples/praxis-core-consumer is a nested
+# module that consumes it the way they do, so a break in the contract — an
+# unexported symbol, a changed signature, a package moved back under
+# internal/, drifted CRDs or RBAC — fails here rather than in their
+# repository.
+.PHONY: verify-praxis-core-consumer
+verify-praxis-core-consumer: controller-gen ## Fail if the praxis core layer cannot be consumed as a module.
+	$(MAKE) -C examples/praxis-core-consumer all CONTROLLER_GEN=$(CONTROLLER_GEN)
+
 .PHONY: verify
-verify: verify-manifests verify-generate verify-tidy ## Run all verify-* targets.
+verify: verify-manifests verify-generate verify-tidy verify-praxis-core-consumer ## Run all verify-* targets.
 
 # verify-clean fails when pathspec $1 has uncommitted or untracked changes,
 # naming the make target $2 that regenerates it.

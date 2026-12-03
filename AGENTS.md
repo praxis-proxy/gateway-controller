@@ -31,6 +31,12 @@ sibling of it. RBAC is generated per layer from recursive paths
 (`./pkg/controller/praxis/...`), so a `+kubebuilder:rbac` marker only
 reaches `config/rbac/role.yaml` if it lives inside the layer directory.
 
+The praxis layer can be imported as a Go module by downstream
+controllers, so its exported surface is a contract: see
+[docs/PRAXIS_CORE_IMPORT.md](docs/PRAXIS_CORE_IMPORT.md), and
+`examples/praxis-core-consumer`, which `make verify` compiles against
+that surface on every change.
+
 ## Requirements
 
 - Go 1.20+
@@ -55,6 +61,7 @@ make vet                # run go vet
 make manifests          # generate CRD and RBAC manifests
 make generate           # generate deepcopy implementations
 make verify             # verify generated code is committed
+make verify-praxis-core-consumer  # check the praxis layer is importable
 make kind-up            # create kind cluster and deploy
 make kind-down          # delete kind cluster
 ```
