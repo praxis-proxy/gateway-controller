@@ -31,9 +31,18 @@ help: ## Display this help.
 
 ##@ Development
 
+# RBAC is generated once per API layer rather than once for the whole tree.
+# controller-gen selects markers by package, so the non-recursive core path
+# excludes ./internal/controller/aigateway and the core role stays byte for
+# byte the one main generates. That keeps config/rbac/role.yaml out of every
+# main-into-aigateway merge.
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
-	$(CONTROLLER_GEN) rbac:roleName=manager-role crd paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) crd paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) rbac:roleName=manager-role paths="./internal/controller" \
+		output:rbac:artifacts:config=config/rbac
+	$(CONTROLLER_GEN) rbac:roleName=aigateway-manager-role paths="./internal/controller/aigateway" \
+		output:rbac:artifacts:config=config/rbac/aigateway
 
 .PHONY: generate
 generate: controller-gen ## Generate deepcopy implementations.

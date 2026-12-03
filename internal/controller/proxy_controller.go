@@ -53,24 +53,51 @@ const (
 type ProxyReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// metrics records the operator-facing outcome of each reconcile.
+	// Nil means the process default, whose series are registered on
+	// controller-runtime's metrics Registry.
+	metrics *metricsRecorder
+}
+
+// recorder returns the reconciler's metrics, falling back to the
+// process default when none was injected.
+func (r *ProxyReconciler) recorder() *metricsRecorder {
+	if r.metrics != nil {
+		return r.metrics
+	}
+	return defaultMetrics
 }
 
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=praxis.io,resources=policies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=praxis.io,resources=policies/status,verbs=get;update;patch
 
+// Reconcile records the operator-facing outcome of the
+// reconciliation around the work itself, so every exit path is
+// classified exactly once and the unresolved-reference gauge
+// converges on any outcome — including the NotFound no-op of a proxy
+// deleted while its references were unresolved.
 func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, outcome, err := r.reconcile(ctx, req)
+	r.recorder().recordProxyReconcile(req.NamespacedName, outcome, err)
+	return result, err
+}
+
+func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, reconcileOutcome, error) {
 	logger := log.FromContext(ctx)
 
 	var proxy proxyv1alpha1.Proxy
 	if err := r.Get(ctx, req.NamespacedName, &proxy); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, outcomeNotFound, nil
+		}
+		return ctrl.Result{}, "", err
 	}
 	patch := client.MergeFrom(proxy.DeepCopy())
 
@@ -102,9 +129,9 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			})
 		}
 		if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
-			return ctrl.Result{}, err
+			return ctrl.Result{}, "", err
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, outcomeValidationError, nil
 	}
 	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 		Type:               proxyv1alpha1.ConditionTypeAccepted,
@@ -121,7 +148,7 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// default/kubernetes Service) keeps the family-agnostic behavior.
 	primary, err := clusterPrimaryIPFamily(ctx, r.Client)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("read cluster primary IP family: %w", err)
+		return ctrl.Result{}, "", fmt.Errorf("read cluster primary IP family: %w", err)
 	}
 
 	rendered, err := renderProxyConfig(ctx, r.Client, &proxy.Spec, proxy.Namespace, primary)
@@ -146,9 +173,9 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			ObservedGeneration: proxy.Generation,
 		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
-			return ctrl.Result{}, patchErr
+			return ctrl.Result{}, "", patchErr
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, outcomeRenderError, nil
 	}
 
 	// Reference resolution completes before anything is published.
@@ -169,9 +196,9 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			ObservedGeneration: proxy.Generation,
 		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
-			return ctrl.Result{}, patchErr
+			return ctrl.Result{}, "", patchErr
 		}
-		return ctrl.Result{RequeueAfter: unresolvedRefRequeueInterval}, nil
+		return ctrl.Result{RequeueAfter: unresolvedRefRequeueInterval}, outcomeUnresolvedRefs, nil
 	}
 	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 		Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
@@ -189,7 +216,7 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	revision, err := computeRevision(configData, proxy.Spec.Image, proxy.Spec.SecretEnv)
 	if err != nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{}, "", err
 	}
 	proxy.Status.DesiredRevision = revision
 
@@ -201,7 +228,7 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// failing after they are already published.
 	var existingSvc corev1.Service
 	if err := r.Get(ctx, client.ObjectKeyFromObject(&proxy), &existingSvc); err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, fmt.Errorf("get service: %w", err)
+		return ctrl.Result{}, "", fmt.Errorf("get service: %w", err)
 	}
 	if conflict := retainedFamilyConflict(&proxy, &existingSvc); conflict != nil {
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
@@ -212,25 +239,28 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			ObservedGeneration: proxy.Generation,
 		})
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
-			return ctrl.Result{}, patchErr
+			return ctrl.Result{}, "", patchErr
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, outcomeServiceFamilyConflict, nil
 	}
 
 	if err := r.reconcileConfigMap(ctx, &proxy, configData); err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconcile configmap: %w", err)
+		r.recorder().recordPublicationFailure(stageConfigMap)
+		return ctrl.Result{}, "", fmt.Errorf("reconcile configmap: %w", err)
 	}
 
 	startupRevision, err := computeStartupRevision(&proxy.Spec)
 	if err != nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{}, "", err
 	}
 	if err := r.reconcileDeployment(ctx, &proxy, startupRevision, primary); err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconcile deployment: %w", err)
+		r.recorder().recordPublicationFailure(stageDeployment)
+		return ctrl.Result{}, "", fmt.Errorf("reconcile deployment: %w", err)
 	}
 
 	if err := r.reconcileService(ctx, &proxy); err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconcile service: %w", err)
+		r.recorder().recordPublicationFailure(stageService)
+		return ctrl.Result{}, "", fmt.Errorf("reconcile service: %w", err)
 	}
 
 	// PublishedRevision is assigned only after both the Deployment and
@@ -248,21 +278,21 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	proxy.Status.Listeners = buildListenerStatus(&proxy)
 	if err := r.updateReadyStatus(ctx, &proxy); err != nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{}, "", err
 	}
 
 	if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{}, "", err
 	}
 
 	// ProgrammedBy bookkeeping follows the proxy's own status: the
 	// publication it records is already persisted, so a failure here
 	// only delays the policy status update until the retry.
 	if err := r.reconcilePolicyProgrammedBy(ctx, &proxy, rendered.RenderedPolicies); err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconcile policy programmedBy: %w", err)
+		return ctrl.Result{}, "", fmt.Errorf("reconcile policy programmedBy: %w", err)
 	}
 
-	return ctrl.Result{}, nil
+	return ctrl.Result{}, outcomeSucceeded, nil
 }
 
 // reconcilePolicyProgrammedBy records this proxy on the status of the
@@ -358,6 +388,7 @@ func (r *ProxyReconciler) recordProxyOnPolicy(ctx context.Context, nn types.Name
 		metav1.ConditionTrue, "Rendered",
 		"Policy is rendered into published proxy configurations", rendered.Generation)
 	if err := r.Status().Patch(ctx, policy, patch); err != nil {
+		r.recorder().recordPolicyStatusConflict(writerProxy, err)
 		// The Get read the cache, so the policy can be deleted before
 		// the patch lands; a missing policy has nothing to record on.
 		return client.IgnoreNotFound(fmt.Errorf("patch policy %s status: %w", nn, err))
@@ -383,6 +414,7 @@ func (r *ProxyReconciler) removeProxyFromPolicy(ctx context.Context, policy *pro
 			"Policy is not rendered into any published proxy configuration", policy.Generation)
 	}
 	if err := r.Status().Patch(ctx, policy, patch); err != nil {
+		r.recorder().recordPolicyStatusConflict(writerProxy, err)
 		// The tracked list read the cache, so the policy can be gone
 		// by the time this patch lands; a missing policy has nothing
 		// left to untrack. Ignoring the NotFound avoids requeueing the
@@ -484,6 +516,7 @@ func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *proxyv1
 		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
 			return err
 		}
+		setManagedByLabel(desired)
 		desired.Data = map[string]string{configFileName: configData}
 		return nil
 	})
@@ -507,6 +540,7 @@ func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *proxyv
 		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
 			return err
 		}
+		setManagedByLabel(desired)
 		replicas := int32(1)
 		if proxy.Spec.Replicas != nil {
 			replicas = *proxy.Spec.Replicas
@@ -521,12 +555,33 @@ func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *proxyv
 	return err
 }
 
+// managedByLabel and managedByValue select the objects this
+// controller owns; CacheOptions scopes the child informers on them.
+const (
+	managedByLabel = "app.kubernetes.io/managed-by"
+	managedByValue = "gateway-controller"
+)
+
 func proxyLabels(proxy *proxyv1alpha1.Proxy) map[string]string {
 	return map[string]string{
-		"app.kubernetes.io/name":       containerName,
-		"app.kubernetes.io/instance":   proxy.Name,
-		"app.kubernetes.io/managed-by": "gateway-controller",
+		"app.kubernetes.io/name":     containerName,
+		"app.kubernetes.io/instance": proxy.Name,
+		managedByLabel:               managedByValue,
 	}
+}
+
+// setManagedByLabel converges a child object onto the managed-by
+// label the scoped child caches select on. It merges rather than
+// replaces, so labels other actors placed on an owned child survive;
+// the label itself is asserted, because an owned child without it is
+// invisible to the child informers.
+func setManagedByLabel(obj metav1.Object) {
+	l := obj.GetLabels()
+	if l == nil {
+		l = map[string]string{}
+	}
+	l[managedByLabel] = managedByValue
+	obj.SetLabels(l)
 }
 
 // buildPodTemplate returns the pod template for the Praxis Deployment.
@@ -718,6 +773,7 @@ func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *proxyv1al
 		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
 			return err
 		}
+		setManagedByLabel(desired)
 		desired.Spec.Selector = proxyLabels(proxy)
 		desired.Spec.Type = serviceType(proxy)
 		// On update, CreateOrUpdate has already fetched the stored

@@ -66,9 +66,11 @@ type ProxySpec struct {
 
 // ProxyFilterChain defines an ordered list of filter and policy uses within a proxy.
 type ProxyFilterChain struct {
-	// name is the unique chain name within this proxy.
+	// name is the unique chain name within this proxy. It is a DNS-1123 label
+	// because the controller interpolates it into per-chain mount paths.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 
 	// conditions are chain-level request gates inherited by every filter in this chain.
@@ -174,6 +176,13 @@ type PraxisInsecureOptions struct {
 	// allowPrivateEndpoints permits routing to RFC 1918 addresses.
 	// +optional
 	AllowPrivateEndpoints *bool `json:"allowPrivateEndpoints,omitempty"`
+
+	// allowPrivateUpstreams permits all upstream hostnames and filter callouts (such as
+	// MCP and Files servers) that resolve to private, loopback, or other reserved addresses.
+	// For upstream hostnames, prefer the narrower load_balancer cluster setting
+	// trusted_private_endpoints.
+	// +optional
+	AllowPrivateUpstreams *bool `json:"allowPrivateUpstreams,omitempty"`
 
 	// allowUnboundedBody disables body size limits.
 	// +optional

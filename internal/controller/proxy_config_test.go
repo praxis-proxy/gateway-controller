@@ -70,6 +70,7 @@ func TestRenderProxyConfig_AdminAndInsecure(t *testing.T) {
 		Admin: &proxyv1alpha1.PraxisAdmin{Address: "127.0.0.1:19901"},
 		InsecureOptions: &proxyv1alpha1.PraxisInsecureOptions{
 			AllowPrivateEndpoints: &allowPriv,
+			AllowPrivateUpstreams: &allowPriv,
 			AllowUnboundedBody:    &denyUnbounded,
 			AllowPublicAdmin:      &allowPublic,
 		},
@@ -91,6 +92,9 @@ func TestRenderProxyConfig_AdminAndInsecure(t *testing.T) {
 	}
 	if parsed.InsecureOptions.AllowPrivateEndpoints == nil || !*parsed.InsecureOptions.AllowPrivateEndpoints {
 		t.Error("expected allow_private_endpoints=true")
+	}
+	if parsed.InsecureOptions.AllowPrivateUpstreams == nil || !*parsed.InsecureOptions.AllowPrivateUpstreams {
+		t.Error("expected allow_private_upstreams=true")
 	}
 	if parsed.InsecureOptions.AllowUnboundedBody == nil || *parsed.InsecureOptions.AllowUnboundedBody {
 		t.Error("expected allow_unbounded_body=false")
