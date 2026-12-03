@@ -1,0 +1,59 @@
+name: Core consumer (published module)
+
+# ------------------------------------------------------------------------------
+# Workflow Settings
+# ------------------------------------------------------------------------------
+#
+# examples/praxis-core-consumer normally resolves this project through a replace
+# directive pointing at the working tree, which is what makes a change and its
+# effect on a consumer appear in the same diff. That path never exercises the
+# published module, so this job drops the replace and resolves
+# github.com/praxis-proxy/gateway-controller@main through the module proxy.
+#
+# What it catches that the per-PR job cannot: a package that resolves only
+# locally, a file the module zip does not carry, or markers that controller-gen
+# cannot read out of the module cache.
+#
+# It builds and generates but does not diff the generated manifests against the
+# ones in this checkout. Right after a push the proxy may still be serving an
+# older commit, and a diff would report that as a contract break.
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'  # Mondays at 04:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  published:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve the praxis core layer from the module proxy
+        working-directory: examples/praxis-core-consumer
+        run: |
+          # The require is pinned to the v0.0.0 placeholder that only
+          # resolves through the replace. Dropping the replace alone leaves
+          # Go trying to read go.mod at a revision that does not exist, so
+          # the requirement has to go too and be re-added from @main.
+          go mod edit -dropreplace github.com/praxis-proxy/gateway-controller
+          go mod edit -droprequire github.com/praxis-proxy/gateway-controller
+          go get github.com/praxis-proxy/gateway-controller@main
+          go mod tidy
+
+      - name: Build and generate against the published module
+        run: |
+          make controller-gen
+          make -C examples/praxis-core-consumer build generate \
+            CONTROLLER_GEN="$(pwd)/bin/controller-gen"
