@@ -35,12 +35,12 @@ func validProxy(name string) *praxisv1alpha1.Proxy {
 			Image: "ghcr.io/praxis-proxy/praxis:latest",
 			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "main",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name:         "rl",
-					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+					InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 				}},
 			}},
-			Listeners: []praxisv1alpha1.PraxisListener{{
+			Listeners: []praxisv1alpha1.Listener{{
 				Name:         "http",
 				Port:         8080,
 				FilterChains: []string{"main"},
@@ -85,11 +85,11 @@ func expectKubernetesServiceFamily(ctx context.Context, family corev1.IPFamily) 
 
 // policyRefEntry returns a filter entry referencing a Policy in the
 // proxy's namespace.
-func policyRefEntry(name string) praxisv1alpha1.PraxisFilterEntry {
-	return praxisv1alpha1.PraxisFilterEntry{
+func policyRefEntry(name string) praxisv1alpha1.FilterEntry {
+	return praxisv1alpha1.FilterEntry{
 		Name: "policy",
-		Ref: &praxisv1alpha1.PraxisFilterReference{
-			Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind, Name: name,
+		Ref: &praxisv1alpha1.FilterReference{
+			Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind, Name: name,
 		},
 	}
 }
@@ -122,9 +122,9 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("dup-entry")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -136,11 +136,11 @@ var _ = Describe("Proxy Controller", func() {
 	It("should reject duplicate entry names within a listener pipeline", func(ctx context.Context) {
 		proxy := validProxy("dup-pipeline-name")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{
-			{Name: "chain-a", Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			{Name: "chain-a", Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			}},
-			{Name: "chain-b", Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "access_log"}},
+			{Name: "chain-b", Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "access_log"}},
 			}},
 		}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain-a", "chain-b"}
@@ -153,9 +153,9 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("terminal-not-last")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -168,8 +168,8 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("undefined-chain-ref")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "real",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
-				Name: "f", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+			Filters: []praxisv1alpha1.FilterEntry{{
+				Name: "f", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 			}},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"real", "ghost"}
@@ -189,9 +189,9 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("multi-error")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"missing"}
@@ -211,9 +211,9 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("fix-transition")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -225,9 +225,9 @@ var _ = Describe("Proxy Controller", func() {
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
-		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{
-			{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-			{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{
+			{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+			{Name: "term", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
 		}
 		Expect(k8sClient.Update(ctx, proxy)).To(Succeed())
 
@@ -251,9 +251,9 @@ var _ = Describe("Proxy Controller", func() {
 
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "main",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		Expect(k8sClient.Update(ctx, proxy)).To(Succeed())
@@ -427,9 +427,9 @@ var _ = Describe("Proxy Controller", func() {
 		proxy := validProxy("cm-no-create")
 		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -483,8 +483,8 @@ var _ = Describe("Proxy Controller", func() {
 		// instead of published as a pod that can never start. The
 		// reference is a fixed name: validProxy's name is generated
 		// only at creation.
-		proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "unresolved-refs-cert"},
+		proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+			CertificateRef: praxisv1alpha1.LocalReference{Name: "unresolved-refs-cert"},
 		}
 		createProxy(ctx, proxy)
 
@@ -549,7 +549,7 @@ var _ = Describe("Proxy Controller", func() {
 		// The Praxis runtime refuses non-loopback admin binds at startup
 		// without its allow_public_admin option, so the controller must
 		// reject the spec before publishing a crash-looping config.
-		proxy.Spec.Admin = &praxisv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
+		proxy.Spec.Admin = &praxisv1alpha1.Admin{Address: "0.0.0.0:19901"}
 		createProxy(ctx, proxy)
 
 		expectValidationError(ctx, proxy, "allowPublicAdmin")
@@ -565,8 +565,8 @@ var _ = Describe("Proxy Controller", func() {
 	It("publishes a public admin bind with the opt-in", func(ctx context.Context) {
 		proxy := validProxy("admin-public-optin")
 		allowPublic := true
-		proxy.Spec.Admin = &praxisv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
-		proxy.Spec.InsecureOptions = &praxisv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic}
+		proxy.Spec.Admin = &praxisv1alpha1.Admin{Address: "0.0.0.0:19901"}
+		proxy.Spec.InsecureOptions = &praxisv1alpha1.InsecureOptions{AllowPublicAdmin: &allowPublic}
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
@@ -591,7 +591,7 @@ var _ = Describe("Proxy Controller", func() {
 	It("renders allowPrivateUpstreams into the Praxis config", func(ctx context.Context) {
 		proxy := validProxy("private-upstreams")
 		allowPrivate := true
-		proxy.Spec.InsecureOptions = &praxisv1alpha1.PraxisInsecureOptions{AllowPrivateUpstreams: &allowPrivate}
+		proxy.Spec.InsecureOptions = &praxisv1alpha1.InsecureOptions{AllowPrivateUpstreams: &allowPrivate}
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
@@ -1046,9 +1046,9 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should set Accepted=False and ResolvedRefs=False for unrenderable filter", func(ctx context.Context) {
 		proxy := validProxy("render-error")
-		proxy.Spec.FilterChains[0].Filters[0] = praxisv1alpha1.PraxisFilterEntry{
+		proxy.Spec.FilterChains[0].Filters[0] = praxisv1alpha1.FilterEntry{
 			Name: "unknown",
-			Ref: &praxisv1alpha1.PraxisFilterReference{
+			Ref: &praxisv1alpha1.FilterReference{
 				Group: "other.io",
 				Kind:  "CustomFilter",
 				Name:  "my-filter",

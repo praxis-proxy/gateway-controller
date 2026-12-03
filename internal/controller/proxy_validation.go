@@ -88,7 +88,7 @@ func validateProxySpec(spec *praxisv1alpha1.ProxySpec) []string {
 // allow_public_admin option, so publishing them would crash-loop the
 // runtime. Loopback follows the runtime's rule — 127.0.0.0/8, ::1, and
 // IPv4-mapped loopback addresses.
-func adminBindRequiresOptIn(admin *praxisv1alpha1.PraxisAdmin, options *praxisv1alpha1.PraxisInsecureOptions) bool {
+func adminBindRequiresOptIn(admin *praxisv1alpha1.Admin, options *praxisv1alpha1.InsecureOptions) bool {
 	if admin == nil {
 		return false
 	}

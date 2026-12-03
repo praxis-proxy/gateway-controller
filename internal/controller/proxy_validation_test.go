@@ -22,12 +22,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain-a",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name:         "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+						InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 					}},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"chain-a"},
@@ -41,12 +41,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-						{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+						{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
+				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
 			},
 			wantErrs: 1,
 			wantMsg:  "duplicate entry name",
@@ -55,7 +55,7 @@ func TestValidateProxySpec(t *testing.T) {
 			name: "listener with no filter chains",
 			spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http",
 					Port: 8080,
 				}},
@@ -69,12 +69,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "sr", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "static_response"}},
-						{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "sr", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "static_response"}},
+						{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
+				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
 			},
 			wantErrs: 0,
 		},
@@ -84,12 +84,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "router", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-						{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "router", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
+						{Name: "after", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
+				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
 			},
 			wantErrs: 1,
 			wantMsg:  "terminal filter \"iterative_request_router\"",
@@ -100,12 +100,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "first", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-						{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "first", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+						{Name: "term", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
+				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"chain"}}},
 			},
 			wantErrs: 0,
 		},
@@ -115,11 +115,11 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "real",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
-						Name: "f", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+					Filters: []praxisv1alpha1.FilterEntry{{
+						Name: "f", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 					}},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"real", "ghost"},
@@ -133,14 +133,14 @@ func TestValidateProxySpec(t *testing.T) {
 			spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{
-					{Name: "auth", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "router", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+					{Name: "auth", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "router", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
 					}},
-					{Name: "app", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "rl", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					{Name: "app", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "rl", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					}},
 				},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"auth", "app"},
@@ -154,14 +154,14 @@ func TestValidateProxySpec(t *testing.T) {
 			spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{
-					{Name: "app", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "rl", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					{Name: "app", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "rl", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					}},
-					{Name: "fallback", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "router", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+					{Name: "fallback", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "router", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "iterative_request_router"}},
 					}},
 				},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"app", "fallback"},
@@ -175,12 +175,12 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-						{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
+						{Name: "dup", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"missing"},
@@ -193,14 +193,14 @@ func TestValidateProxySpec(t *testing.T) {
 			spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{
-					{Name: "chain-a", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					{Name: "chain-a", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					}},
-					{Name: "chain-b", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "access_log"}},
+					{Name: "chain-b", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "access_log"}},
 					}},
 				},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"chain-a", "chain-b"},
@@ -214,14 +214,14 @@ func TestValidateProxySpec(t *testing.T) {
 			spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{
-					{Name: "chain-a", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					{Name: "chain-a", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					}},
-					{Name: "chain-b", Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "access_log"}},
+					{Name: "chain-b", Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "shared", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "access_log"}},
 					}},
 				},
-				Listeners: []praxisv1alpha1.PraxisListener{
+				Listeners: []praxisv1alpha1.Listener{
 					{Name: "http", Port: 8080, FilterChains: []string{"chain-a"}},
 					{Name: "admin", Port: 9090, FilterChains: []string{"chain-b"}},
 				},
@@ -234,11 +234,11 @@ func TestValidateProxySpec(t *testing.T) {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
-						{Name: "f", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+					Filters: []praxisv1alpha1.FilterEntry{
+						{Name: "f", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}},
 					},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{
+				Listeners: []praxisv1alpha1.Listener{
 					{Name: "no-chains", Port: 8080},
 					{Name: "bad-ref", Port: 9090, FilterChains: []string{"ghost"}},
 				},
@@ -372,26 +372,26 @@ func TestJoinValidationErrors(t *testing.T) {
 func TestValidateProxySpec_AdminBind(t *testing.T) {
 	t.Parallel()
 
-	adminSpec := func(admin *praxisv1alpha1.PraxisAdmin, options *praxisv1alpha1.PraxisInsecureOptions) praxisv1alpha1.ProxySpec {
+	adminSpec := func(admin *praxisv1alpha1.Admin, options *praxisv1alpha1.InsecureOptions) praxisv1alpha1.ProxySpec {
 		return praxisv1alpha1.ProxySpec{
 			Image:           "ghcr.io/praxis-proxy/praxis:latest",
 			Admin:           admin,
 			InsecureOptions: options,
 			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "main",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name:         "rl",
-					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+					InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 				}},
 			}},
-			Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
+			Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
 		}
 	}
-	admin := func(address string) *praxisv1alpha1.PraxisAdmin {
-		return &praxisv1alpha1.PraxisAdmin{Address: address}
+	admin := func(address string) *praxisv1alpha1.Admin {
+		return &praxisv1alpha1.Admin{Address: address}
 	}
-	optIn := func(value bool) *praxisv1alpha1.PraxisInsecureOptions {
-		return &praxisv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &value}
+	optIn := func(value bool) *praxisv1alpha1.InsecureOptions {
+		return &praxisv1alpha1.InsecureOptions{AllowPublicAdmin: &value}
 	}
 
 	tests := []struct {
@@ -438,7 +438,7 @@ func TestValidateProxySpec_AdminBind(t *testing.T) {
 		},
 		{
 			name: "other insecure options do not opt in",
-			spec: adminSpec(admin("0.0.0.0:19901"), &praxisv1alpha1.PraxisInsecureOptions{
+			spec: adminSpec(admin("0.0.0.0:19901"), &praxisv1alpha1.InsecureOptions{
 				AllowPrivateEndpoints: new(bool),
 			}),
 			wantErrs: 1,

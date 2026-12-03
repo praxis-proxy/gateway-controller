@@ -40,8 +40,8 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 			change: func(proxy *praxisv1alpha1.Proxy) {
 				proxy.Spec.FilterChains = append(proxy.Spec.FilterChains, praxisv1alpha1.ProxyFilterChain{
 					Name: "readiness",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
-						Name: "id", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "request_id"},
+					Filters: []praxisv1alpha1.FilterEntry{{
+						Name: "id", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "request_id"},
 					}},
 				})
 			},
@@ -154,8 +154,8 @@ func TestBuildPodTemplate_ConfigMountReceivesUpdates(t *testing.T) {
 func TestBuildPodTemplate_ConfigAndTLSMounts(t *testing.T) {
 	t.Parallel()
 	proxy := guardTestProxy()
-	proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gateway-tls"},
+	proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+		CertificateRef: praxisv1alpha1.LocalReference{Name: "gateway-tls"},
 	}
 	container := buildPodTemplate(proxy, "revision", "").Spec.Containers[0]
 	wantArgs := []string{"--config", "/etc/praxis/config/config.yaml"}
@@ -186,10 +186,10 @@ func TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate(t *testing.T) {
 	proxy := guardTestProxy()
 	// A TLS listener mounts a Secret volume, so the check covers both
 	// volume kinds the controller builds.
-	proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
+	proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.Listener{
 		Name: "tls", Port: 8443, FilterChains: []string{"main"},
-		TLS: &praxisv1alpha1.PraxisListenerTLS{
-			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-tls"},
+		TLS: &praxisv1alpha1.ListenerTLS{
+			CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-tls"},
 		},
 	})
 

@@ -54,12 +54,12 @@ var _ = Describe("Proxy on an IPv6-primary cluster", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "runtime", Namespace: namespace.Name},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []praxisv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.Listener{{
 						Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 					}},
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []praxisv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.FilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},

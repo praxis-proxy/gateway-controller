@@ -66,12 +66,12 @@ var _ = Describe("Proxy runtime", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "runtime", Namespace: namespace.Name},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []praxisv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.Listener{{
 						Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 					}},
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []praxisv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.FilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},
@@ -196,16 +196,16 @@ var _ = Describe("Proxy runtime", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: "admin-public", Namespace: namespace.Name},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: image, Replicas: new(int32(1)),
-				Admin: &praxisv1alpha1.PraxisAdmin{
+				Admin: &praxisv1alpha1.Admin{
 					Address: "[::]:" + strconv.Itoa(adminAPIPort),
 				},
-				InsecureOptions: &praxisv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				InsecureOptions: &praxisv1alpha1.InsecureOptions{AllowPublicAdmin: &allowPublic},
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "response", InlineFilter: staticResponse("v1"),
 					}},
 				}},
@@ -265,15 +265,15 @@ var _ = Describe("Proxy runtime", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: "tls-unresolved", Namespace: namespace.Name},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: image, Replicas: new(int32(1)),
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "https", Port: proxyInitialPort, FilterChains: []string{"main"},
-					TLS: &praxisv1alpha1.PraxisListenerTLS{
-						CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "tls-unresolved-cert"},
+					TLS: &praxisv1alpha1.ListenerTLS{
+						CertificateRef: praxisv1alpha1.LocalReference{Name: "tls-unresolved-cert"},
 					},
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "response", InlineFilter: staticResponse("v1"),
 					}},
 				}},
@@ -323,10 +323,10 @@ var _ = Describe("Proxy runtime", func() {
 	})
 })
 
-func staticResponse(body string) *praxisv1alpha1.PraxisInlineFilter {
+func staticResponse(body string) *praxisv1alpha1.InlineFilter {
 	config, err := json.Marshal(map[string]any{"status": 200, "body": body})
 	Expect(err).NotTo(HaveOccurred())
-	return &praxisv1alpha1.PraxisInlineFilter{Type: "static_response", Config: &runtime.RawExtension{Raw: config}}
+	return &praxisv1alpha1.InlineFilter{Type: "static_response", Config: &runtime.RawExtension{Raw: config}}
 }
 
 func updateProxy(ctx context.Context, key client.ObjectKey, mutate func(*praxisv1alpha1.ProxySpec)) {

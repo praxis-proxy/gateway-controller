@@ -139,7 +139,7 @@ type sourceProjection struct {
 // namespace applied to every reference, per the M1 same-namespace constraint.
 // It returns an error if a same-name Secret and ConfigMap would collide under
 // one chain root.
-func planProjections(chain, namespace string, refs []praxisv1alpha1.PraxisFileReference) ([]sourceProjection, error) {
+func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReference) ([]sourceProjection, error) {
 	type sourceID struct {
 		name string
 	}
@@ -152,7 +152,7 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.PraxisFileRe
 
 	for _, ref := range refs {
 		var kind sourceKind
-		var sourceRef *praxisv1alpha1.PraxisFileSourceRef
+		var sourceRef *praxisv1alpha1.FileSourceRef
 		switch {
 		case ref.SecretRef != nil:
 			kind = sourceKindSecret

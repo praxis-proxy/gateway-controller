@@ -19,7 +19,7 @@ import (
 func validProxySpec() praxisv1alpha1.ProxySpec {
 	return praxisv1alpha1.ProxySpec{
 		Image: "example.com/praxis:latest",
-		Listeners: []praxisv1alpha1.PraxisListener{
+		Listeners: []praxisv1alpha1.Listener{
 			{Name: "http", Port: 8080},
 		},
 	}
@@ -122,13 +122,13 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners = nil }),
 		Entry("an empty listener list", "empty-listeners",
 			func(spec *praxisv1alpha1.ProxySpec) {
-				spec.Listeners = []praxisv1alpha1.PraxisListener{}
+				spec.Listeners = []praxisv1alpha1.Listener{}
 			}),
 		Entry("a listener with an empty name", "empty-listener-name",
 			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners[0].Name = "" }),
 		Entry("duplicate listener names", "duplicate-listener-names",
 			func(spec *praxisv1alpha1.ProxySpec) {
-				spec.Listeners = append(spec.Listeners, praxisv1alpha1.PraxisListener{
+				spec.Listeners = append(spec.Listeners, praxisv1alpha1.Listener{
 					Name: "http",
 					Port: 8081,
 				})
@@ -141,7 +141,7 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{
+					Filters: []praxisv1alpha1.FilterEntry{
 						{Name: "empty"},
 					},
 				}}
@@ -190,14 +190,14 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.InlineFilter{
 							Type: "auth",
-							Files: []praxisv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.FileReference{{
 								Name:         "creds",
-								SecretRef:    &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
-								ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+								SecretRef:    &praxisv1alpha1.FileSourceRef{Name: "a-secret"},
+								ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"},
 							}},
 						},
 					}},
@@ -207,11 +207,11 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.InlineFilter{
 							Type: "auth",
-							Files: []praxisv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.FileReference{{
 								Name: "creds",
 							}},
 						},
@@ -222,13 +222,13 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.InlineFilter{
 							Type: "auth",
-							Files: []praxisv1alpha1.PraxisFileReference{
-								{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
-								{Name: "creds", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+							Files: []praxisv1alpha1.FileReference{
+								{Name: "creds", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "a-secret"}},
+								{Name: "creds", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"}},
 							},
 						},
 					}},
@@ -238,13 +238,13 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.InlineFilter{
 							Type: "auth",
-							Files: []praxisv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.FileReference{{
 								Name:      "Bad_Name",
-								SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
+								SecretRef: &praxisv1alpha1.FileSourceRef{Name: "a-secret"},
 							}},
 						},
 					}},
@@ -257,9 +257,9 @@ var _ = Describe("Proxy CRD", func() {
 			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "../escape",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name:         "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "auth"},
+						InlineFilter: &praxisv1alpha1.InlineFilter{Type: "auth"},
 					}},
 				}}
 			}),
@@ -268,7 +268,7 @@ var _ = Describe("Proxy CRD", func() {
 	// These cover the file-reference projection shape on an inline filter:
 	// exactly one of secretRef/configMapRef, optionally scoped to one key.
 	DescribeTable("accepts a valid Proxy with inline filter file references",
-		func(ctx context.Context, name string, files []praxisv1alpha1.PraxisFileReference) {
+		func(ctx context.Context, name string, files []praxisv1alpha1.FileReference) {
 			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      name,
@@ -278,9 +278,9 @@ var _ = Describe("Proxy CRD", func() {
 			}
 			proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 				Name: "chain",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name: "inline",
-					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+					InlineFilter: &praxisv1alpha1.InlineFilter{
 						Type:  "auth",
 						Files: files,
 					},
@@ -294,17 +294,17 @@ var _ = Describe("Proxy CRD", func() {
 			})
 		},
 		Entry("a secretRef with a key", "file-secret-key",
-			[]praxisv1alpha1.PraxisFileReference{{
+			[]praxisv1alpha1.FileReference{{
 				Name: "creds",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{
+				SecretRef: &praxisv1alpha1.FileSourceRef{
 					Name: "a-secret",
 					Key:  new("token"),
 				},
 			}}),
 		Entry("a configMapRef with no key (whole source)", "file-configmap-whole",
-			[]praxisv1alpha1.PraxisFileReference{{
+			[]praxisv1alpha1.FileReference{{
 				Name:         "overlay",
-				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+				ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"},
 			}}),
 	)
 
@@ -349,7 +349,7 @@ var _ = Describe("Proxy CRD", func() {
 				},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []praxisv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.Listener{
 						{Name: "http", Port: port},
 					},
 				},
@@ -379,7 +379,7 @@ var _ = Describe("Proxy CRD", func() {
 				},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []praxisv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.Listener{
 						{Name: "http", Port: 8080, BindAddress: &bind},
 					},
 				},
@@ -413,7 +413,7 @@ var _ = Describe("Proxy CRD", func() {
 				},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []praxisv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.Listener{
 						{Name: name, Port: 8080},
 					},
 				},
@@ -442,9 +442,9 @@ var _ = Describe("Policy CRD", func() {
 			},
 			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []praxisv1alpha1.PraxisFileReference{
-					{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret", Key: new("token")}},
-					{Name: "overlay", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+				Files: []praxisv1alpha1.FileReference{
+					{Name: "creds", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "a-secret", Key: new("token")}},
+					{Name: "overlay", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"}},
 				},
 			},
 		}
@@ -464,9 +464,9 @@ var _ = Describe("Policy CRD", func() {
 			},
 			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []praxisv1alpha1.PraxisFileReference{
-					{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
-					{Name: "creds", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+				Files: []praxisv1alpha1.FileReference{
+					{Name: "creds", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "a-secret"}},
+					{Name: "creds", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"}},
 				},
 			},
 		}
@@ -485,11 +485,11 @@ var _ = Describe("Policy CRD", func() {
 			},
 			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []praxisv1alpha1.PraxisFileReference{
+				Files: []praxisv1alpha1.FileReference{
 					{
 						Name:         "creds",
-						SecretRef:    &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
-						ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+						SecretRef:    &praxisv1alpha1.FileSourceRef{Name: "a-secret"},
+						ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "a-configmap"},
 					},
 				},
 			},

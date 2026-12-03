@@ -36,10 +36,10 @@ func TestMapProxyToPolicies(t *testing.T) {
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain-a",
-							Filters: []praxisv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.FilterEntry{{
 								Name: "f1",
-								Ref: &praxisv1alpha1.PraxisFilterReference{
-									Group: praxisv1alpha1.PraxisGroup,
+								Ref: &praxisv1alpha1.FilterReference{
+									Group: praxisv1alpha1.Group,
 									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "policy-a",
 								},
@@ -47,10 +47,10 @@ func TestMapProxyToPolicies(t *testing.T) {
 						},
 						{
 							Name: "chain-b",
-							Filters: []praxisv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.FilterEntry{{
 								Name: "f2",
-								Ref: &praxisv1alpha1.PraxisFilterReference{
-									Group: praxisv1alpha1.PraxisGroup,
+								Ref: &praxisv1alpha1.FilterReference{
+									Group: praxisv1alpha1.Group,
 									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "policy-b",
 								},
@@ -72,9 +72,9 @@ func TestMapProxyToPolicies(t *testing.T) {
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain",
-							Filters: []praxisv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.FilterEntry{{
 								Name: "f1",
-								InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+								InlineFilter: &praxisv1alpha1.InlineFilter{
 									Type: "rate_limit",
 								},
 							}},
@@ -92,10 +92,10 @@ func TestMapProxyToPolicies(t *testing.T) {
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain-a",
-							Filters: []praxisv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.FilterEntry{{
 								Name: "f1",
-								Ref: &praxisv1alpha1.PraxisFilterReference{
-									Group: praxisv1alpha1.PraxisGroup,
+								Ref: &praxisv1alpha1.FilterReference{
+									Group: praxisv1alpha1.Group,
 									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "same-policy",
 								},
@@ -103,10 +103,10 @@ func TestMapProxyToPolicies(t *testing.T) {
 						},
 						{
 							Name: "chain-b",
-							Filters: []praxisv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.FilterEntry{{
 								Name: "f2",
-								Ref: &praxisv1alpha1.PraxisFilterReference{
-									Group: praxisv1alpha1.PraxisGroup,
+								Ref: &praxisv1alpha1.FilterReference{
+									Group: praxisv1alpha1.Group,
 									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "same-policy",
 								},
@@ -152,12 +152,12 @@ func TestProxyWatchUpdateEnqueuesPolicies(t *testing.T) {
 	t.Parallel()
 
 	referencingProxy := func(generation int64, policies ...string) *praxisv1alpha1.Proxy {
-		filters := make([]praxisv1alpha1.PraxisFilterEntry, 0, len(policies))
+		filters := make([]praxisv1alpha1.FilterEntry, 0, len(policies))
 		for i, name := range policies {
-			filters = append(filters, praxisv1alpha1.PraxisFilterEntry{
+			filters = append(filters, praxisv1alpha1.FilterEntry{
 				Name: fmt.Sprintf("f%d", i),
-				Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup,
+				Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group,
 					Kind:  praxisv1alpha1.PolicyKind,
 					Name:  name,
 				},

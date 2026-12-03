@@ -34,7 +34,7 @@ func programmedByTestPolicy(namespace string, generation int64, programmedBy ...
 			Generation: generation,
 			UID:        "policy-a-uid",
 		},
-		Status: praxisv1alpha1.PraxisDefinitionStatus{
+		Status: praxisv1alpha1.DefinitionStatus{
 			ProgrammedBy: programmedBy,
 		},
 	}
@@ -45,12 +45,12 @@ func programmedByTestPolicy(namespace string, generation int64, programmedBy ...
 func programmedByTestProxy(policyNames ...string) *praxisv1alpha1.Proxy {
 	proxy := guardTestProxy()
 	proxy.Name = "gw"
-	filters := make([]praxisv1alpha1.PraxisFilterEntry, 0, len(policyNames))
+	filters := make([]praxisv1alpha1.FilterEntry, 0, len(policyNames))
 	for _, policyName := range policyNames {
-		filters = append(filters, praxisv1alpha1.PraxisFilterEntry{
+		filters = append(filters, praxisv1alpha1.FilterEntry{
 			Name: "policy-" + policyName,
-			Ref: &praxisv1alpha1.PraxisFilterReference{
-				Group: praxisv1alpha1.PraxisGroup,
+			Ref: &praxisv1alpha1.FilterReference{
+				Group: praxisv1alpha1.Group,
 				Kind:  praxisv1alpha1.PolicyKind,
 				Name:  policyName,
 			},
@@ -404,7 +404,7 @@ func TestReconcilePolicyProgrammedByContinuesRemainingBookkeeping(t *testing.T) 
 			Generation: 1,
 			UID:        "policy-b-uid",
 		},
-		Status: praxisv1alpha1.PraxisDefinitionStatus{
+		Status: praxisv1alpha1.DefinitionStatus{
 			ProgrammedBy: []string{"default/gw"},
 			Conditions: []metav1.Condition{{
 				Type:               praxisv1alpha1.ConditionTypeProgrammed,
@@ -524,10 +524,10 @@ func TestReconcilePolicyProgrammedByTracksCrossNamespacePolicy(t *testing.T) {
 
 	policy := programmedByTestPolicy("other", 1)
 	proxy := programmedByTestProxy()
-	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{{
 		Name: "policy",
-		Ref: &praxisv1alpha1.PraxisFilterReference{
-			Group:     praxisv1alpha1.PraxisGroup,
+		Ref: &praxisv1alpha1.FilterReference{
+			Group:     praxisv1alpha1.Group,
 			Kind:      praxisv1alpha1.PolicyKind,
 			Name:      "policy-a",
 			Namespace: "other",
@@ -552,10 +552,10 @@ func proxyReferencingTestPolicy(namespace, name string) *praxisv1alpha1.Proxy {
 	proxy := guardTestProxy()
 	proxy.Namespace = namespace
 	proxy.Name = name
-	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{{
 		Name: "policy",
-		Ref: &praxisv1alpha1.PraxisFilterReference{
-			Group: praxisv1alpha1.PraxisGroup,
+		Ref: &praxisv1alpha1.FilterReference{
+			Group: praxisv1alpha1.Group,
 			Kind:  praxisv1alpha1.PolicyKind,
 			Name:  "policy-a",
 		},

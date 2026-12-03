@@ -256,14 +256,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("two refs to one secret union keys", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []praxisv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.FileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds", Key: &keyA},
 			},
 			{
 				Name:      "ref-b",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyB},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds", Key: &keyB},
 			},
 		}
 
@@ -289,14 +289,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("keyed plus whole-source ref yields whole source", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []praxisv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.FileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds", Key: &keyA},
 			},
 			{
 				Name:      "ref-whole",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds"},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds"},
 			},
 		}
 
@@ -319,14 +319,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("same-name secret and configmap collide", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []praxisv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.FileReference{
 			{
 				Name:      "ref-secret",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "shared-name"},
 			},
 			{
 				Name:         "ref-configmap",
-				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
+				ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "shared-name"},
 			},
 		}
 
@@ -339,14 +339,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("distinct sources produce distinct projections", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []praxisv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.FileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "secret-a"},
+				SecretRef: &praxisv1alpha1.FileSourceRef{Name: "secret-a"},
 			},
 			{
 				Name:         "ref-b",
-				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "configmap-b"},
+				ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "configmap-b"},
 			},
 		}
 

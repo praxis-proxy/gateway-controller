@@ -33,7 +33,7 @@ func TestRenderProxyConfig_Minimal(t *testing.T) {
 	t.Parallel()
 	spec := &praxisv1alpha1.ProxySpec{
 		Image:     "ghcr.io/praxis-proxy/praxis:latest",
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -67,14 +67,14 @@ func TestRenderProxyConfig_AdminAndInsecure(t *testing.T) {
 	allowPublic := true
 	spec := &praxisv1alpha1.ProxySpec{
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
-		Admin: &praxisv1alpha1.PraxisAdmin{Address: "127.0.0.1:19901"},
-		InsecureOptions: &praxisv1alpha1.PraxisInsecureOptions{
+		Admin: &praxisv1alpha1.Admin{Address: "127.0.0.1:19901"},
+		InsecureOptions: &praxisv1alpha1.InsecureOptions{
 			AllowPrivateEndpoints: &allowPriv,
 			AllowPrivateUpstreams: &allowPriv,
 			AllowUnboundedBody:    &denyUnbounded,
 			AllowPublicAdmin:      &allowPublic,
 		},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -109,7 +109,7 @@ func TestRenderProxyConfig_IPv6BindAddress(t *testing.T) {
 	bindAddr := "::1"
 	spec := &praxisv1alpha1.ProxySpec{
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
-		Listeners: []praxisv1alpha1.PraxisListener{{
+		Listeners: []praxisv1alpha1.Listener{{
 			Name:         "http",
 			Port:         8080,
 			BindAddress:  &bindAddr,
@@ -134,11 +134,11 @@ func TestRenderProxyConfig_ListenerTLS(t *testing.T) {
 	bindAddr := "10.0.0.1"
 	spec := &praxisv1alpha1.ProxySpec{
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
-		Listeners: []praxisv1alpha1.PraxisListener{{
+		Listeners: []praxisv1alpha1.Listener{{
 			Name:        "https",
 			Port:        8443,
 			BindAddress: &bindAddr,
-			TLS:         &praxisv1alpha1.PraxisListenerTLS{CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-tls"}},
+			TLS:         &praxisv1alpha1.ListenerTLS{CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-tls"}},
 		}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
@@ -214,15 +214,15 @@ func TestRenderProxyConfig_ReservedConfigKeys(t *testing.T) {
 			Image: "ghcr.io/praxis-proxy/praxis:latest",
 			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "main",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name: "rl",
-					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+					InlineFilter: &praxisv1alpha1.InlineFilter{
 						Type:   "rate_limiter",
 						Config: &runtime.RawExtension{Raw: []byte(config)},
 					},
 				}},
 			}},
-			Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
+			Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
 		}
 	}
 
@@ -294,16 +294,16 @@ func TestRenderProxyConfig_InlineFilter(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "main",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name: "rl",
-				InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+				InlineFilter: &praxisv1alpha1.InlineFilter{
 					Type:   "rate_limiter",
 					Config: &runtime.RawExtension{Raw: []byte(`{"requests_per_second":100,"burst":200}`)},
 				},
 				FailureMode: &fmOpen,
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -340,16 +340,16 @@ func TestRenderProxyConfig_PolicyRef(t *testing.T) {
 			Image: "ghcr.io/praxis-proxy/praxis:latest",
 			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "policy-chain",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name: "guardrails",
-					Ref: &praxisv1alpha1.PraxisFilterReference{
-						Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind,
+					Ref: &praxisv1alpha1.FilterReference{
+						Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind,
 						Namespace: "other-ns", Name: "my-policy",
 					},
 					FailureMode: &fmClosed,
 				}},
 			}},
-			Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+			Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 		}
 		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "other-ns", Name: "my-policy"},
@@ -381,15 +381,15 @@ func TestRenderProxyConfig_PolicyRef(t *testing.T) {
 			Image: "ghcr.io/praxis-proxy/praxis:latest",
 			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "chain",
-				Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.FilterEntry{{
 					Name: "p",
-					Ref: &praxisv1alpha1.PraxisFilterReference{
-						Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind,
+					Ref: &praxisv1alpha1.FilterReference{
+						Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind,
 						Name: "local-policy",
 					},
 				}},
 			}},
-			Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+			Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 		}
 		// No filter config: only the structural keys render.
 		policy := &praxisv1alpha1.Policy{
@@ -435,15 +435,15 @@ func TestRenderProxyConfig_PolicyFilterConfig(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "policy-chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name: "guardrails",
-				Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind,
+				Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind,
 					Namespace: "other-ns", Name: "my-policy",
 				},
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	policy := &praxisv1alpha1.Policy{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "other-ns", Name: "my-policy"},
@@ -547,24 +547,24 @@ func TestRenderProxyConfig_PolicyDocumentCollection(t *testing.T) {
 			Name: "shared",
 			// The same policy referenced twice collects one document;
 			// a second policy from another namespace collects its own.
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "guardrails-a", Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind, Name: "shared-policy",
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "guardrails-a", Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind, Name: "shared-policy",
 				}},
-				{Name: "guardrails-b", Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind, Name: "shared-policy",
+				{Name: "guardrails-b", Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind, Name: "shared-policy",
 				}},
 			},
 		}, {
 			Name: "cross-ns",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{
-				{Name: "guardrails-c", Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind,
+			Filters: []praxisv1alpha1.FilterEntry{
+				{Name: "guardrails-c", Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind,
 					Namespace: "other-ns", Name: "remote-policy",
 				}},
 			},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	reader := newRenderReader(t,
 		&praxisv1alpha1.Policy{
@@ -600,15 +600,15 @@ func TestRenderProxyConfig_PolicyLookupError(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name: "guardrails",
-				Ref: &praxisv1alpha1.PraxisFilterReference{
-					Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind,
+				Ref: &praxisv1alpha1.FilterReference{
+					Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind,
 					Namespace: "other-ns", Name: "missing-policy",
 				},
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	// The referenced Policy is absent from the reader, so the render
 	// fails with the lookup error.
@@ -635,31 +635,31 @@ func TestRenderProxyConfig_Conditions(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "conditioned",
-			Conditions: []praxisv1alpha1.PraxisRequestCondition{{
-				When: &praxisv1alpha1.PraxisRequestMatch{
+			Conditions: []praxisv1alpha1.RequestCondition{{
+				When: &praxisv1alpha1.RequestMatch{
 					PathPrefix: &apiPrefix,
 					Methods:    []string{"POST"},
 					Headers:    map[string]string{"x-tenant": "acme"},
 				},
 			}},
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name:         "f",
-				InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
-				Conditions: []praxisv1alpha1.PraxisRequestCondition{{
-					Unless: &praxisv1alpha1.PraxisRequestMatch{
+				InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
+				Conditions: []praxisv1alpha1.RequestCondition{{
+					Unless: &praxisv1alpha1.RequestMatch{
 						Path:           &healthPath,
 						HeadersPresent: []string{"x-bypass"},
 					},
 				}},
-				ResponseConditions: []praxisv1alpha1.PraxisResponseCondition{{
-					When: &praxisv1alpha1.PraxisResponseMatch{
+				ResponseConditions: []praxisv1alpha1.ResponseCondition{{
+					When: &praxisv1alpha1.ResponseMatch{
 						Status:  []int32{200, 201},
 						Headers: map[string]string{"content-type": "application/json"},
 					},
 				}},
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -697,20 +697,20 @@ func TestRenderProxyConfig_UpstreamMatch(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Conditions: []praxisv1alpha1.PraxisRequestCondition{{
-				When: &praxisv1alpha1.PraxisRequestMatch{
-					BoundUpstream: &praxisv1alpha1.PraxisSelectedUpstreamMatch{
+			Conditions: []praxisv1alpha1.RequestCondition{{
+				When: &praxisv1alpha1.RequestMatch{
+					BoundUpstream: &praxisv1alpha1.SelectedUpstreamMatch{
 						ApplicationProtocol: &appProto,
 						ApplicationProvider: &appProvider,
 					},
 				},
 			}},
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name:         "f",
-				InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+				InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -735,10 +735,10 @@ func TestRenderProxyConfig_FilterChainRefs(t *testing.T) {
 	spec := &praxisv1alpha1.ProxySpec{
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{
-			{Name: "a", Filters: []praxisv1alpha1.PraxisFilterEntry{{Name: "f", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}}}},
-			{Name: "b", Filters: []praxisv1alpha1.PraxisFilterEntry{{Name: "g", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "access_log"}}}},
+			{Name: "a", Filters: []praxisv1alpha1.FilterEntry{{Name: "f", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"}}}},
+			{Name: "b", Filters: []praxisv1alpha1.FilterEntry{{Name: "g", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "access_log"}}}},
 		},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080, FilterChains: []string{"a", "b"}}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"a", "b"}}},
 	}
 	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err != nil {
@@ -760,16 +760,16 @@ func TestRenderProxyConfig_UnsupportedFilterRef(t *testing.T) {
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name: "unknown",
-				Ref: &praxisv1alpha1.PraxisFilterReference{
+				Ref: &praxisv1alpha1.FilterReference{
 					Group: "other.io",
 					Kind:  "CustomFilter",
 					Name:  "my-filter",
 				},
 			}},
 		}},
-		Listeners: []praxisv1alpha1.PraxisListener{{Name: "http", Port: 8080}},
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
 	_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
 	if err == nil {
@@ -1066,8 +1066,8 @@ func TestRenderProxyConfig_ReadinessListener(t *testing.T) {
 		t.Parallel()
 		loopback := "127.0.0.1"
 		spec := readinessRenderSpec(&loopback)
-		spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-tls"},
+		spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+			CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-tls"},
 		}
 		parsed := render(t, spec)
 		if len(parsed.Listeners) != 2 {
@@ -1113,7 +1113,7 @@ func TestRenderProxyConfig_ReadinessListener(t *testing.T) {
 		spec.Listeners[0].Port = 19902
 		spec.Listeners[0].FilterChains = []string{"readiness"}
 		spec.FilterChains[0].Name = "readiness"
-		spec.Admin = &praxisv1alpha1.PraxisAdmin{Address: "127.0.0.1:19903"}
+		spec.Admin = &praxisv1alpha1.Admin{Address: "127.0.0.1:19903"}
 		parsed := render(t, spec)
 		if len(parsed.Listeners) != 2 {
 			t.Fatalf("expected the spec listener plus the readiness listener, got %d", len(parsed.Listeners))
@@ -1238,7 +1238,7 @@ func assertReadinessHealthChain(t *testing.T, parsed nativeConfig, name string) 
 func readinessRenderSpec(bindAddress *string) *praxisv1alpha1.ProxySpec {
 	return &praxisv1alpha1.ProxySpec{
 		Image: "ghcr.io/praxis-proxy/praxis:latest",
-		Listeners: []praxisv1alpha1.PraxisListener{{
+		Listeners: []praxisv1alpha1.Listener{{
 			Name:         "http",
 			Port:         8080,
 			BindAddress:  bindAddress,
@@ -1246,9 +1246,9 @@ func readinessRenderSpec(bindAddress *string) *praxisv1alpha1.ProxySpec {
 		}},
 		FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 			Name: "main",
-			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+			Filters: []praxisv1alpha1.FilterEntry{{
 				Name:         "rl",
-				InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+				InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 			}},
 		}},
 	}

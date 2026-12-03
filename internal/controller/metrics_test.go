@@ -209,14 +209,14 @@ func TestReconcileProxyRecordsOutcomeMetrics(t *testing.T) {
 
 	pending := guardTestProxy()
 	pending.Name, pending.UID = "pending", "pending-uid"
-	pending.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-cert"},
+	pending.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+		CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-cert"},
 	}
 
 	gone := guardTestProxy()
 	gone.Name, gone.UID = "gone", "gone-uid"
-	gone.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-cert"},
+	gone.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+		CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-cert"},
 	}
 
 	healthy := guardTestProxy()

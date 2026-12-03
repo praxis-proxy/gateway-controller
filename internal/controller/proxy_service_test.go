@@ -94,7 +94,7 @@ func TestServiceIPFamilies(t *testing.T) {
 			proxy := guardTestProxy()
 			proxy.Spec.Listeners = nil
 			for i, b := range tt.binds {
-				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
+				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.Listener{
 					Name: fmt.Sprintf("l%d", i), Port: 8080, BindAddress: b, FilterChains: []string{"chain"},
 				})
 			}
@@ -149,7 +149,7 @@ func TestReconcileService_IPFamilies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			proxy := guardTestProxy()
-			proxy.Spec.Listeners = []praxisv1alpha1.PraxisListener{{
+			proxy.Spec.Listeners = []praxisv1alpha1.Listener{{
 				Name: "http", Port: 8080, BindAddress: tt.bind, FilterChains: []string{"chain"},
 			}}
 			scheme := proxyTestScheme(t)
@@ -268,7 +268,7 @@ func TestRetainedFamilyConflict(t *testing.T) {
 			proxy := guardTestProxy()
 			proxy.Spec.Listeners = nil
 			for i, b := range tt.binds {
-				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
+				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.Listener{
 					Name: fmt.Sprintf("l%d", i), Port: 8080, BindAddress: b, FilterChains: []string{"chain"},
 				})
 			}
@@ -397,7 +397,7 @@ func TestReconcileProxy_MixedBindsReconcileIdempotently(t *testing.T) {
 
 	v4Bind, v6Bind := "0.0.0.0", "fd00::1"
 	proxy := guardTestProxy()
-	proxy.Spec.Listeners = []praxisv1alpha1.PraxisListener{
+	proxy.Spec.Listeners = []praxisv1alpha1.Listener{
 		{Name: "http", Port: 8080, BindAddress: &v4Bind, FilterChains: []string{"main"}},
 		{Name: "http6", Port: 8081, BindAddress: &v6Bind, FilterChains: []string{"main"}},
 	}

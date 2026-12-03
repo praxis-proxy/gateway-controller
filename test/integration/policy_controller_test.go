@@ -64,16 +64,16 @@ var _ = Describe("Policy Controller", func() {
 			},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http",
 					Port: 8080,
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "policy",
-						Ref: &praxisv1alpha1.PraxisFilterReference{
-							Group: praxisv1alpha1.PraxisGroup,
+						Ref: &praxisv1alpha1.FilterReference{
+							Group: praxisv1alpha1.Group,
 							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  policy.Name,
 						},
@@ -111,15 +111,15 @@ var _ = Describe("Policy Controller", func() {
 			},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http",
 					Port: 8080,
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "inline",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.InlineFilter{
 							Type: "rate_limit",
 						},
 					}},
@@ -160,16 +160,16 @@ var _ = Describe("Policy Controller", func() {
 			},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http",
 					Port: 8080,
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "policy",
-						Ref: &praxisv1alpha1.PraxisFilterReference{
-							Group: praxisv1alpha1.PraxisGroup,
+						Ref: &praxisv1alpha1.FilterReference{
+							Group: praxisv1alpha1.Group,
 							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  "some-other-policy",
 						},
@@ -248,16 +248,16 @@ var _ = Describe("Policy Controller", func() {
 				},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: "ghcr.io/praxis-proxy/praxis:latest",
-					Listeners: []praxisv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.Listener{{
 						Name: "http",
 						Port: 8080,
 					}},
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "chain",
-						Filters: []praxisv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.FilterEntry{{
 							Name: "policy",
-							Ref: &praxisv1alpha1.PraxisFilterReference{
-								Group: praxisv1alpha1.PraxisGroup,
+							Ref: &praxisv1alpha1.FilterReference{
+								Group: praxisv1alpha1.Group,
 								Kind:  praxisv1alpha1.PolicyKind,
 								Name:  policy.Name,
 							},
@@ -295,16 +295,16 @@ var _ = Describe("Policy Controller", func() {
 			},
 			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name: "http",
 					Port: 8080,
 				}},
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name: "policy",
-						Ref: &praxisv1alpha1.PraxisFilterReference{
-							Group: praxisv1alpha1.PraxisGroup,
+						Ref: &praxisv1alpha1.FilterReference{
+							Group: praxisv1alpha1.Group,
 							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  policy.Name,
 						},

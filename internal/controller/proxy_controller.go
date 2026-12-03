@@ -995,14 +995,14 @@ func retainNodePorts(ports []corev1.ServicePort, allocated map[string]int32) {
 	}
 }
 
-func buildListenerStatus(proxy *praxisv1alpha1.Proxy) []praxisv1alpha1.PraxisListenerStatus {
+func buildListenerStatus(proxy *praxisv1alpha1.Proxy) []praxisv1alpha1.ListenerStatus {
 	existing := make(map[string][]metav1.Condition, len(proxy.Status.Listeners))
 	for _, ls := range proxy.Status.Listeners {
 		existing[ls.Name] = ls.Conditions
 	}
-	statuses := make([]praxisv1alpha1.PraxisListenerStatus, 0, len(proxy.Spec.Listeners))
+	statuses := make([]praxisv1alpha1.ListenerStatus, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
-		ls := praxisv1alpha1.PraxisListenerStatus{
+		ls := praxisv1alpha1.ListenerStatus{
 			Name:       listener.Name,
 			ChainOrder: listener.FilterChains,
 			Conditions: existing[listener.Name],

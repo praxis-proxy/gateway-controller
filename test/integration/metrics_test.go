@@ -57,8 +57,8 @@ var _ = Describe("Metrics endpoint", func() {
 		// least one; the referenced secret is never created, so the
 		// proxy polls until this spec's cleanup deletes it.
 		pending := validProxy("metrics-unresolved")
-		pending.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
-			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "metrics-missing-cert"},
+		pending.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
+			CertificateRef: praxisv1alpha1.LocalReference{Name: "metrics-missing-cert"},
 		}
 		createProxy(ctx, pending)
 

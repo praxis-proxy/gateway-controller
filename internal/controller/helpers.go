@@ -37,11 +37,11 @@ func setCondition(conditions *[]metav1.Condition, condType string, status metav1
 	})
 }
 
-func isPolicyRef(ref *praxisv1alpha1.PraxisFilterReference) bool {
-	return ref != nil && ref.Group == praxisv1alpha1.PraxisGroup && ref.Kind == praxisv1alpha1.PolicyKind
+func isPolicyRef(ref *praxisv1alpha1.FilterReference) bool {
+	return ref != nil && ref.Group == praxisv1alpha1.Group && ref.Kind == praxisv1alpha1.PolicyKind
 }
 
-func refNamespace(ref *praxisv1alpha1.PraxisFilterReference, defaultNS string) string {
+func refNamespace(ref *praxisv1alpha1.FilterReference, defaultNS string) string {
 	if ref.Namespace != "" {
 		return ref.Namespace
 	}

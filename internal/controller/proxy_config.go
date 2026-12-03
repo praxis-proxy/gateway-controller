@@ -103,7 +103,7 @@ func podIPBind(bindAddress *string, primary corev1.IPFamily) bool {
 // reach through the pod IP, or nil when none can: only wildcard binds
 // answer the kubelet's dial on the pod network's primary family (see
 // podIPBind).
-func podIPListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) *praxisv1alpha1.PraxisListener {
+func podIPListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) *praxisv1alpha1.Listener {
 	for i := range spec.Listeners {
 		if podIPBind(spec.Listeners[i].BindAddress, primary) {
 			return &spec.Listeners[i]
@@ -177,7 +177,7 @@ func readinessPort(spec *praxisv1alpha1.ProxySpec) int32 {
 // single entry of the certificates list. Verified against that
 // release with a live, CA-verified TLS request through a listener
 // configured with this form.
-func renderListenerTLS(listener *praxisv1alpha1.PraxisListener) *nativeTLS {
+func renderListenerTLS(listener *praxisv1alpha1.Listener) *nativeTLS {
 	if listener.TLS == nil {
 		return nil
 	}
@@ -423,7 +423,7 @@ var reservedFilterConfigKeys = []string{
 
 // rejectReservedFilterConfigKeys returns an error naming every
 // controller-owned key the inline filter configuration sets.
-func rejectReservedFilterConfigKeys(entry *praxisv1alpha1.PraxisFilterEntry, config map[string]any) error {
+func rejectReservedFilterConfigKeys(entry *praxisv1alpha1.FilterEntry, config map[string]any) error {
 	var reserved []string
 	for _, key := range reservedFilterConfigKeys {
 		if _, ok := config[key]; ok {
@@ -437,7 +437,7 @@ func rejectReservedFilterConfigKeys(entry *praxisv1alpha1.PraxisFilterEntry, con
 		entry.Name, strings.Join(reserved, ", "))
 }
 
-func renderFilterEntry(ctx context.Context, reader client.Reader, entry *praxisv1alpha1.PraxisFilterEntry, namespace string, rendered *renderedConfig) (map[string]any, error) {
+func renderFilterEntry(ctx context.Context, reader client.Reader, entry *praxisv1alpha1.FilterEntry, namespace string, rendered *renderedConfig) (map[string]any, error) {
 	filter := map[string]any{"name": entry.Name}
 
 	switch {
@@ -485,7 +485,7 @@ func renderFilterEntry(ctx context.Context, reader client.Reader, entry *praxisv
 
 // resolvePolicy fetches the Policy a filter entry references. The
 // reference's namespace defaults to the proxy's own namespace.
-func resolvePolicy(ctx context.Context, reader client.Reader, ref *praxisv1alpha1.PraxisFilterReference, namespace string) (*praxisv1alpha1.Policy, error) {
+func resolvePolicy(ctx context.Context, reader client.Reader, ref *praxisv1alpha1.FilterReference, namespace string) (*praxisv1alpha1.Policy, error) {
 	policyNS := refNamespace(ref, namespace)
 	policy := &praxisv1alpha1.Policy{}
 	if err := reader.Get(ctx, types.NamespacedName{Namespace: policyNS, Name: ref.Name}, policy); err != nil {
@@ -564,7 +564,7 @@ func applyPolicyFilterConfig(filter map[string]any, config *praxisv1alpha1.Polic
 	}
 }
 
-func renderRequestConditions(conds []praxisv1alpha1.PraxisRequestCondition) []map[string]any {
+func renderRequestConditions(conds []praxisv1alpha1.RequestCondition) []map[string]any {
 	if len(conds) == 0 {
 		return nil
 	}
@@ -582,7 +582,7 @@ func renderRequestConditions(conds []praxisv1alpha1.PraxisRequestCondition) []ma
 	return out
 }
 
-func renderRequestMatch(match *praxisv1alpha1.PraxisRequestMatch) map[string]any {
+func renderRequestMatch(match *praxisv1alpha1.RequestMatch) map[string]any {
 	out := map[string]any{}
 	if match.GRPC != nil {
 		out["grpc"] = *match.GRPC
@@ -611,7 +611,7 @@ func renderRequestMatch(match *praxisv1alpha1.PraxisRequestMatch) map[string]any
 	return out
 }
 
-func renderUpstreamMatch(match *praxisv1alpha1.PraxisSelectedUpstreamMatch) map[string]any {
+func renderUpstreamMatch(match *praxisv1alpha1.SelectedUpstreamMatch) map[string]any {
 	out := map[string]any{}
 	if match.ApplicationProtocol != nil {
 		out["application_protocol"] = *match.ApplicationProtocol
@@ -622,7 +622,7 @@ func renderUpstreamMatch(match *praxisv1alpha1.PraxisSelectedUpstreamMatch) map[
 	return out
 }
 
-func renderResponseConditions(conds []praxisv1alpha1.PraxisResponseCondition) []map[string]any {
+func renderResponseConditions(conds []praxisv1alpha1.ResponseCondition) []map[string]any {
 	if len(conds) == 0 {
 		return nil
 	}
@@ -640,7 +640,7 @@ func renderResponseConditions(conds []praxisv1alpha1.PraxisResponseCondition) []
 	return out
 }
 
-func renderResponseMatch(match *praxisv1alpha1.PraxisResponseMatch) map[string]any {
+func renderResponseMatch(match *praxisv1alpha1.ResponseMatch) map[string]any {
 	out := map[string]any{}
 	if len(match.Status) > 0 {
 		out["status"] = match.Status

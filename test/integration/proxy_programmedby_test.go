@@ -18,7 +18,7 @@ import (
 // references the named policy in the proxy's own namespace.
 func proxyReferencingPolicy(name, policyName string) *praxisv1alpha1.Proxy {
 	proxy := validProxy(name)
-	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{
 		policyRefEntry(policyName),
 	}
 	return proxy
@@ -47,9 +47,9 @@ func getProgrammedByPolicy(ctx context.Context, policy *praxisv1alpha1.Policy) (
 func dropPolicyReference(ctx context.Context, proxy *praxisv1alpha1.Proxy) {
 	got := &praxisv1alpha1.Proxy{}
 	Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-	got.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
+	got.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{{
 		Name:         "rl",
-		InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+		InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 	}}
 	Expect(k8sClient.Update(ctx, got)).To(Succeed())
 }
@@ -265,10 +265,10 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 		createPolicy(ctx, policy)
 
 		proxy := validProxy("crossns")
-		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
+		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{{
 			Name: "policy",
-			Ref: &praxisv1alpha1.PraxisFilterReference{
-				Group:     praxisv1alpha1.PraxisGroup,
+			Ref: &praxisv1alpha1.FilterReference{
+				Group:     praxisv1alpha1.Group,
 				Kind:      praxisv1alpha1.PolicyKind,
 				Name:      policy.Name,
 				Namespace: ns.Name,

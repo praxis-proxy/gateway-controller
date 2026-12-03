@@ -64,7 +64,7 @@ func TestIsPolicyRef(t *testing.T) {
 
 	tests := []struct {
 		name string
-		ref  *praxisv1alpha1.PraxisFilterReference
+		ref  *praxisv1alpha1.FilterReference
 		want bool
 	}{
 		{
@@ -74,8 +74,8 @@ func TestIsPolicyRef(t *testing.T) {
 		},
 		{
 			name: "correct group and kind returns true",
-			ref: &praxisv1alpha1.PraxisFilterReference{
-				Group: praxisv1alpha1.PraxisGroup,
+			ref: &praxisv1alpha1.FilterReference{
+				Group: praxisv1alpha1.Group,
 				Kind:  praxisv1alpha1.PolicyKind,
 				Name:  "test",
 			},
@@ -83,7 +83,7 @@ func TestIsPolicyRef(t *testing.T) {
 		},
 		{
 			name: "wrong group returns false",
-			ref: &praxisv1alpha1.PraxisFilterReference{
+			ref: &praxisv1alpha1.FilterReference{
 				Group: "wrong.io",
 				Kind:  praxisv1alpha1.PolicyKind,
 				Name:  "test",
@@ -92,8 +92,8 @@ func TestIsPolicyRef(t *testing.T) {
 		},
 		{
 			name: "wrong kind returns false",
-			ref: &praxisv1alpha1.PraxisFilterReference{
-				Group: praxisv1alpha1.PraxisGroup,
+			ref: &praxisv1alpha1.FilterReference{
+				Group: praxisv1alpha1.Group,
 				Kind:  "Filter",
 				Name:  "test",
 			},
@@ -116,13 +116,13 @@ func TestRefNamespace(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		ref       *praxisv1alpha1.PraxisFilterReference
+		ref       *praxisv1alpha1.FilterReference
 		defaultNS string
 		want      string
 	}{
 		{
 			name: "explicit namespace is returned",
-			ref: &praxisv1alpha1.PraxisFilterReference{
+			ref: &praxisv1alpha1.FilterReference{
 				Namespace: "custom-ns",
 			},
 			defaultNS: "default",
@@ -130,7 +130,7 @@ func TestRefNamespace(t *testing.T) {
 		},
 		{
 			name:      "empty namespace falls back to default",
-			ref:       &praxisv1alpha1.PraxisFilterReference{},
+			ref:       &praxisv1alpha1.FilterReference{},
 			defaultNS: "default",
 			want:      "default",
 		},

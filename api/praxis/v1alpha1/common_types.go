@@ -49,14 +49,14 @@ const (
 )
 
 const (
-	// PraxisGroup is the API group for all Praxis CRDs.
-	PraxisGroup = "praxis.io"
+	// Group is the API group for all Praxis CRDs.
+	Group = "praxis.io"
 	// PolicyKind is the Kind string for Policy resources.
 	PolicyKind = "Policy"
 )
 
-// PraxisFilterReference identifies a resource by GVK and namespace/name.
-type PraxisFilterReference struct {
+// FilterReference identifies a resource by GVK and namespace/name.
+type FilterReference struct {
 	// group is the API group of the referenced resource (e.g. "praxis.io").
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -82,18 +82,18 @@ type PraxisFilterReference struct {
 	Name string `json:"name"`
 }
 
-// PraxisLocalReference references a same-namespace resource of a kind implied by the containing field.
-type PraxisLocalReference struct {
+// LocalReference references a same-namespace resource of a kind implied by the containing field.
+type LocalReference struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 }
 
-// PraxisFileReference declares a named file dependency the controller resolves
+// FileReference declares a named file dependency the controller resolves
 // from a same-namespace Secret or ConfigMap, addressable in config as
 // praxis://files/<name>. Exactly one of secretRef or configMapRef must be set.
 // +kubebuilder:validation:XValidation:rule="has(self.secretRef) != has(self.configMapRef)",message="exactly one of secretRef or configMapRef must be set"
-type PraxisFileReference struct {
+type FileReference struct {
 	// name is the local reference name, used in praxis://files/<name> URIs.
 	// Must be a DNS-1123 label; unique within its files list.
 	// +kubebuilder:validation:Required
@@ -103,15 +103,15 @@ type PraxisFileReference struct {
 
 	// secretRef selects a same-namespace Secret as the file source.
 	// +optional
-	SecretRef *PraxisFileSourceRef `json:"secretRef,omitempty"`
+	SecretRef *FileSourceRef `json:"secretRef,omitempty"`
 
 	// configMapRef selects a same-namespace ConfigMap as the file source.
 	// +optional
-	ConfigMapRef *PraxisFileSourceRef `json:"configMapRef,omitempty"`
+	ConfigMapRef *FileSourceRef `json:"configMapRef,omitempty"`
 }
 
-// PraxisFileSourceRef selects a same-namespace Secret or ConfigMap, optionally one key.
-type PraxisFileSourceRef struct {
+// FileSourceRef selects a same-namespace Secret or ConfigMap, optionally one key.
+type FileSourceRef struct {
 	// name is the source object name.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -122,8 +122,8 @@ type PraxisFileSourceRef struct {
 	Key *string `json:"key,omitempty"`
 }
 
-// PraxisDefinitionStatus is the shared status for Policy.
-type PraxisDefinitionStatus struct {
+// DefinitionStatus is the shared status for Policy.
+type DefinitionStatus struct {
 	// observedGeneration is the latest generation inspected by this resource's controller.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`

@@ -32,8 +32,8 @@
 ## Task 1A — API types, CEL validation, CRD generation
 
 **Files:**
-- Modify: `api/praxis/v1alpha1/common_types.go` (add `PraxisFileReference`, `PraxisFileSourceRef`)
-- Modify: `api/praxis/v1alpha1/filterchain_types.go` (`PraxisInlineFilter.Files`)
+- Modify: `api/praxis/v1alpha1/common_types.go` (add `FileReference`, `FileSourceRef`)
+- Modify: `api/praxis/v1alpha1/filterchain_types.go` (`InlineFilter.Files`)
 - Modify: `api/praxis/v1alpha1/policy_types.go` (`PolicySpec.Files`)
 - Generated: `zz_generated.deepcopy.go`, `config/crd/bases/*`, `config/rbac/*`
 - Test: `test/integration/...` (CRD/CEL envtest, alongside existing schema tests)
@@ -41,18 +41,18 @@
 **Interfaces — Produces:**
 ```go
 // Exactly one of SecretRef/ConfigMapRef set.
-type PraxisFileReference struct {
+type FileReference struct {
     Name         string               // DNS-1123 label, unique within its files list
-    SecretRef    *PraxisFileSourceRef `json:"secretRef,omitempty"`
-    ConfigMapRef *PraxisFileSourceRef `json:"configMapRef,omitempty"`
+    SecretRef    *FileSourceRef `json:"secretRef,omitempty"`
+    ConfigMapRef *FileSourceRef `json:"configMapRef,omitempty"`
 }
 // Key nil => whole source projected as a directory.
-type PraxisFileSourceRef struct {
+type FileSourceRef struct {
     Name string  // required, MinLength=1
     Key  *string `json:"key,omitempty"`
 }
 ```
-`Files []PraxisFileReference` added to `PraxisInlineFilter` and `PolicySpec` (both `+optional`).
+`Files []FileReference` added to `InlineFilter` and `PolicySpec` (both `+optional`).
 
 - [x] **Step 1 — Write failing envtest cases** in the CRD validation suite:
   - `accepts files with secretRef and a key`
@@ -65,7 +65,7 @@ type PraxisFileSourceRef struct {
 
 - [x] **Step 2 — Run, verify fail** (`Files` field unknown / no CEL): `make test-integration` for the suite. Expected: FAIL.
 
-- [x] **Step 3 — Add the types + markers.** `PraxisFileReference`: CEL `has(self.secretRef) != has(self.configMapRef)` (message "exactly one of secretRef or configMapRef must be set"); `name` `Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, `MaxLength=63`. For name uniqueness, mark `Files` `+listType=map` / `+listMapKey=name` (native, mirrors the existing `Listeners` pattern — a CEL uniqueness rule exceeds the apiserver CEL cost budget when nested under the unbounded `filterChains[]`/`filters[]` arrays). Add field docs (become `kubectl explain`).
+- [x] **Step 3 — Add the types + markers.** `FileReference`: CEL `has(self.secretRef) != has(self.configMapRef)` (message "exactly one of secretRef or configMapRef must be set"); `name` `Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, `MaxLength=63`. For name uniqueness, mark `Files` `+listType=map` / `+listMapKey=name` (native, mirrors the existing `Listeners` pattern — a CEL uniqueness rule exceeds the apiserver CEL cost budget when nested under the unbounded `filterChains[]`/`filters[]` arrays). Add field docs (become `kubectl explain`).
 
   **DONE** — shipped in `9f632c3` using `listType=map`/`listMapKey=name`.
 
@@ -83,7 +83,7 @@ type PraxisFileSourceRef struct {
 - Create: `internal/controller/filerefs.go`
 - Test: `internal/controller/filerefs_test.go`
 
-**Interfaces — Consumes:** `PraxisFileReference` (1A). **Produces:**
+**Interfaces — Consumes:** `FileReference` (1A). **Produces:**
 ```go
 const filterChainsRoot = "/var/run/praxis/filter-chains"
 func chainFilesRoot(chain string) string     // <root>/<chain>/files
@@ -109,8 +109,8 @@ type sourceProjection struct {
 // planProjections merges a chain's references into one projection per source:
 // union of keys, WholeSource if any reference omits key; errors on a same-name
 // Secret and ConfigMap colliding under one chain root. namespace is the resolving
-// (same-)namespace applied to every projection (PraxisFileSourceRef carries none).
-func planProjections(chain, namespace string, refs []praxisv1alpha1.PraxisFileReference) ([]sourceProjection, error)
+// (same-)namespace applied to every projection (FileSourceRef carries none).
+func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReference) ([]sourceProjection, error)
 ```
 
 **DONE** — shipped on `gh-issue-93-phase-1` (`filerefs.go`). `chainPoliciesRoot` deferred to 1E-i; `planProjections` takes `namespace`.

@@ -60,7 +60,7 @@ spec:
                   praxis://files/<name>, backed by same-namespace Secrets or ConfigMaps.
                 items:
                   description: |-
-                    PraxisFileReference declares a named file dependency the controller resolves
+                    FileReference declares a named file dependency the controller resolves
                     from a same-namespace Secret or ConfigMap, addressable in config as
                     praxis://files/<name>. Exactly one of secretRef or configMapRef must be set.
                   properties:
@@ -219,7 +219,7 @@ spec:
             - document
             type: object
           status:
-            description: PraxisDefinitionStatus is the shared status for Policy.
+            description: DefinitionStatus is the shared status for Policy.
             properties:
               conditions:
                 description: conditions report Accepted (valid specification) and

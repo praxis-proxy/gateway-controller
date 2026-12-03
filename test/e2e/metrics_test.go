@@ -68,17 +68,17 @@ var _ = Describe("Manager metrics endpoint", func() {
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
 				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.FilterEntry{{
 						Name:         "rl",
-						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+						InlineFilter: &praxisv1alpha1.InlineFilter{Type: "rate_limit"},
 					}},
 				}},
-				Listeners: []praxisv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.Listener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"main"},
-					TLS: &praxisv1alpha1.PraxisListenerTLS{
-						CertificateRef: praxisv1alpha1.PraxisLocalReference{
+					TLS: &praxisv1alpha1.ListenerTLS{
+						CertificateRef: praxisv1alpha1.LocalReference{
 							Name: "metrics-e2e-missing-cert",
 						},
 					},

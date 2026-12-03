@@ -37,7 +37,7 @@ type PolicySpec struct {
 	// +optional
 	// +listType=map
 	// +listMapKey=name
-	Files []PraxisFileReference `json:"files,omitempty"`
+	Files []FileReference `json:"files,omitempty"`
 }
 
 // PolicyFilterConfig provides typed options for the native policy filter.
@@ -150,7 +150,7 @@ type Policy struct {
 	Spec PolicySpec `json:"spec"`
 
 	// +optional
-	Status PraxisDefinitionStatus `json:"status,omitzero"`
+	Status DefinitionStatus `json:"status,omitzero"`
 }
 
 // +kubebuilder:object:root=true

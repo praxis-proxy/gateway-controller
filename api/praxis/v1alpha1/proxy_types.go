@@ -40,7 +40,7 @@ type ProxySpec struct {
 
 	// secretEnv projects authorized same-namespace Secret keys as environment variables.
 	// +optional
-	SecretEnv []PraxisSecretEnv `json:"secretEnv,omitempty"`
+	SecretEnv []SecretEnv `json:"secretEnv,omitempty"`
 
 	// filterChains defines reusable filter chains, referenced by name from listeners.
 	// +optional
@@ -53,15 +53,15 @@ type ProxySpec struct {
 	// +kubebuilder:validation:MinItems=1
 	// +listType=map
 	// +listMapKey=name
-	Listeners []PraxisListener `json:"listeners"`
+	Listeners []Listener `json:"listeners"`
 
 	// admin configures the Praxis admin interface.
 	// +optional
-	Admin *PraxisAdmin `json:"admin,omitempty"`
+	Admin *Admin `json:"admin,omitempty"`
 
 	// insecureOptions configures insecure runtime options that relax safety defaults.
 	// +optional
-	InsecureOptions *PraxisInsecureOptions `json:"insecureOptions,omitempty"`
+	InsecureOptions *InsecureOptions `json:"insecureOptions,omitempty"`
 }
 
 // ProxyFilterChain defines an ordered list of filter and policy uses within a proxy.
@@ -76,13 +76,13 @@ type ProxyFilterChain struct {
 	// conditions are chain-level request gates inherited by every filter in this chain.
 	// Each filter's effective conditions are the chain conditions followed by its own (AND-composed).
 	// +optional
-	Conditions []PraxisRequestCondition `json:"conditions,omitempty"`
+	Conditions []RequestCondition `json:"conditions,omitempty"`
 
 	// filters is a non-empty ordered list of filter/policy entries.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
 	// +listType=atomic
-	Filters []PraxisFilterEntry `json:"filters"`
+	Filters []FilterEntry `json:"filters"`
 }
 
 // ProxyService configures the Service for the proxy.
@@ -93,8 +93,8 @@ type ProxyService struct {
 	Type *ServiceType `json:"type,omitempty"`
 }
 
-// PraxisSecretEnv projects a Secret key as an environment variable.
-type PraxisSecretEnv struct {
+// SecretEnv projects a Secret key as an environment variable.
+type SecretEnv struct {
 	// name is the environment variable name used by a native filter.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -102,11 +102,11 @@ type PraxisSecretEnv struct {
 
 	// secretRef identifies the same-namespace Secret and key.
 	// +kubebuilder:validation:Required
-	SecretRef PraxisSecretKeyRef `json:"secretRef"`
+	SecretRef SecretKeyRef `json:"secretRef"`
 }
 
-// PraxisSecretKeyRef references a key within a same-namespace Secret.
-type PraxisSecretKeyRef struct {
+// SecretKeyRef references a key within a same-namespace Secret.
+type SecretKeyRef struct {
 	// name is the Secret name.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -118,8 +118,8 @@ type PraxisSecretKeyRef struct {
 	Key string `json:"key"`
 }
 
-// PraxisListener defines a single listener on the proxy.
-type PraxisListener struct {
+// Listener defines a single listener on the proxy.
+type Listener struct {
 	// name is the unique listener and generated container and Service
 	// port name, so it must satisfy Kubernetes port-name validation (an
 	// IANA service name, RFC 6335): lowercase letters, digits, and
@@ -149,30 +149,30 @@ type PraxisListener struct {
 
 	// tls configures downstream TLS material.
 	// +optional
-	TLS *PraxisListenerTLS `json:"tls,omitempty"`
+	TLS *ListenerTLS `json:"tls,omitempty"`
 
 	// filterChains references chains from spec.filterChains by name.
 	// +optional
 	FilterChains []string `json:"filterChains,omitempty"`
 }
 
-// PraxisListenerTLS configures downstream TLS for a listener.
-type PraxisListenerTLS struct {
+// ListenerTLS configures downstream TLS for a listener.
+type ListenerTLS struct {
 	// certificateRef is a same-namespace kubernetes.io/tls Secret.
 	// +kubebuilder:validation:Required
-	CertificateRef PraxisLocalReference `json:"certificateRef"`
+	CertificateRef LocalReference `json:"certificateRef"`
 }
 
-// PraxisAdmin configures the Praxis admin interface.
-type PraxisAdmin struct {
+// Admin configures the Praxis admin interface.
+type Admin struct {
 	// address is the admin bind address and port (e.g. "127.0.0.1:19901").
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Address string `json:"address"`
 }
 
-// PraxisInsecureOptions relaxes safety defaults in the Praxis runtime.
-type PraxisInsecureOptions struct {
+// InsecureOptions relaxes safety defaults in the Praxis runtime.
+type InsecureOptions struct {
 	// allowPrivateEndpoints permits routing to RFC 1918 addresses.
 	// +optional
 	AllowPrivateEndpoints *bool `json:"allowPrivateEndpoints,omitempty"`
@@ -218,7 +218,7 @@ type ProxyStatus struct {
 
 	// listeners reports per-listener results and assembled chain order.
 	// +optional
-	Listeners []PraxisListenerStatus `json:"listeners,omitempty"`
+	Listeners []ListenerStatus `json:"listeners,omitempty"`
 
 	// availableFilters lists filter types reported by all serving replicas.
 	// +optional
@@ -232,8 +232,8 @@ type ProxyStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// PraxisListenerStatus reports a single listener's status and chain order.
-type PraxisListenerStatus struct {
+// ListenerStatus reports a single listener's status and chain order.
+type ListenerStatus struct {
 	// name is the listener name from spec.
 	// +kubebuilder:validation:Required
 	Name string `json:"name"`

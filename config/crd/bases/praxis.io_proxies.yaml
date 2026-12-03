@@ -78,7 +78,7 @@ spec:
                         Each filter's effective conditions are the chain conditions followed by its own (AND-composed).
                       items:
                         description: |-
-                          PraxisRequestCondition gates a filter entry on request properties.
+                          RequestCondition gates a filter entry on request properties.
                           Exactly one of when or unless must be set.
                         properties:
                           unless:
@@ -206,7 +206,7 @@ spec:
                         entries.
                       items:
                         description: |-
-                          PraxisFilterEntry is a single use of a filter or policy definition in a chain.
+                          FilterEntry is a single use of a filter or policy definition in a chain.
                           Exactly one of ref or inlineFilter must be set.
                         properties:
                           conditions:
@@ -214,7 +214,7 @@ spec:
                               Empty means always eligible.
                             items:
                               description: |-
-                                PraxisRequestCondition gates a filter entry on request properties.
+                                RequestCondition gates a filter entry on request properties.
                                 Exactly one of when or unless must be set.
                               properties:
                                 unless:
@@ -365,7 +365,7 @@ spec:
                                   praxis://files/<name>, backed by same-namespace Secrets or ConfigMaps.
                                 items:
                                   description: |-
-                                    PraxisFileReference declares a named file dependency the controller resolves
+                                    FileReference declares a named file dependency the controller resolves
                                     from a same-namespace Secret or ConfigMap, addressable in config as
                                     praxis://files/<name>. Exactly one of secretRef or configMapRef must be set.
                                   properties:
@@ -470,7 +470,7 @@ spec:
                               A filter skipped on request cannot run on response.
                             items:
                               description: |-
-                                PraxisResponseCondition gates a filter entry on response properties.
+                                ResponseCondition gates a filter entry on response properties.
                                 Exactly one of when or unless must be set.
                               properties:
                                 unless:
@@ -591,7 +591,7 @@ spec:
                 description: listeners is a non-empty list of listeners, keyed by
                   unique name.
                 items:
-                  description: PraxisListener defines a single listener on the proxy.
+                  description: Listener defines a single listener on the proxy.
                   properties:
                     bindAddress:
                       default: 0.0.0.0
@@ -661,8 +661,7 @@ spec:
                 description: secretEnv projects authorized same-namespace Secret keys
                   as environment variables.
                 items:
-                  description: PraxisSecretEnv projects a Secret key as an environment
-                    variable.
+                  description: SecretEnv projects a Secret key as an environment variable.
                   properties:
                     name:
                       description: name is the environment variable name used by a
@@ -786,8 +785,8 @@ spec:
                 description: listeners reports per-listener results and assembled
                   chain order.
                 items:
-                  description: PraxisListenerStatus reports a single listener's status
-                    and chain order.
+                  description: ListenerStatus reports a single listener's status and
+                    chain order.
                   properties:
                     chainOrder:
                       description: chainOrder lists attached chain identifiers (namespace/name)

@@ -20,10 +20,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// PraxisFilterEntry is a single use of a filter or policy definition in a chain.
+// FilterEntry is a single use of a filter or policy definition in a chain.
 // Exactly one of ref or inlineFilter must be set.
 // +kubebuilder:validation:XValidation:rule="has(self.ref) != has(self.inlineFilter)",message="exactly one of ref or inlineFilter must be set"
-type PraxisFilterEntry struct {
+type FilterEntry struct {
 	// name is a unique entry name for diagnostics and repeated uses of one definition.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -31,20 +31,20 @@ type PraxisFilterEntry struct {
 
 	// ref identifies the filter or policy definition to instantiate.
 	// +optional
-	Ref *PraxisFilterReference `json:"ref,omitempty"`
+	Ref *FilterReference `json:"ref,omitempty"`
 
 	// inlineFilter defines a filter directly without a separate resource.
 	// +optional
-	InlineFilter *PraxisInlineFilter `json:"inlineFilter,omitempty"`
+	InlineFilter *InlineFilter `json:"inlineFilter,omitempty"`
 
 	// conditions are request gates for this entry. Empty means always eligible.
 	// +optional
-	Conditions []PraxisRequestCondition `json:"conditions,omitempty"`
+	Conditions []RequestCondition `json:"conditions,omitempty"`
 
 	// responseConditions are additional response gates.
 	// A filter skipped on request cannot run on response.
 	// +optional
-	ResponseConditions []PraxisResponseCondition `json:"responseConditions,omitempty"`
+	ResponseConditions []ResponseCondition `json:"responseConditions,omitempty"`
 
 	// failureMode controls runtime behavior on filter errors: closed (default) or open.
 	// +optional
@@ -52,8 +52,8 @@ type PraxisFilterEntry struct {
 	FailureMode *FailureMode `json:"failureMode,omitempty"`
 }
 
-// PraxisInlineFilter defines a filter type and configuration inline in a chain entry.
-type PraxisInlineFilter struct {
+// InlineFilter defines a filter type and configuration inline in a chain entry.
+type InlineFilter struct {
 	// type is the registered Praxis filter name.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
@@ -70,24 +70,24 @@ type PraxisInlineFilter struct {
 	// +optional
 	// +listType=map
 	// +listMapKey=name
-	Files []PraxisFileReference `json:"files,omitempty"`
+	Files []FileReference `json:"files,omitempty"`
 }
 
-// PraxisRequestCondition gates a filter entry on request properties.
+// RequestCondition gates a filter entry on request properties.
 // Exactly one of when or unless must be set.
 // +kubebuilder:validation:XValidation:rule="has(self.when) != has(self.unless)",message="exactly one of when or unless must be set"
-type PraxisRequestCondition struct {
+type RequestCondition struct {
 	// when runs the entry only when the request matches.
 	// +optional
-	When *PraxisRequestMatch `json:"when,omitempty"`
+	When *RequestMatch `json:"when,omitempty"`
 
 	// unless skips the entry when the request matches.
 	// +optional
-	Unless *PraxisRequestMatch `json:"unless,omitempty"`
+	Unless *RequestMatch `json:"unless,omitempty"`
 }
 
-// PraxisRequestMatch defines request matching criteria. All fields are ANDed.
-type PraxisRequestMatch struct {
+// RequestMatch defines request matching criteria. All fields are ANDed.
+type RequestMatch struct {
 	// grpc matches or excludes gRPC requests.
 	// +optional
 	GRPC *bool `json:"grpc,omitempty"`
@@ -114,16 +114,16 @@ type PraxisRequestMatch struct {
 
 	// boundUpstream matches the request's bound logical upstream metadata.
 	// +optional
-	BoundUpstream *PraxisSelectedUpstreamMatch `json:"boundUpstream,omitempty"`
+	BoundUpstream *SelectedUpstreamMatch `json:"boundUpstream,omitempty"`
 
 	// selectedUpstream matches metadata published by an earlier load balancer.
 	// +optional
-	SelectedUpstream *PraxisSelectedUpstreamMatch `json:"selectedUpstream,omitempty"`
+	SelectedUpstream *SelectedUpstreamMatch `json:"selectedUpstream,omitempty"`
 }
 
-// PraxisSelectedUpstreamMatch matches metadata from an earlier load balancer.
+// SelectedUpstreamMatch matches metadata from an earlier load balancer.
 // At least one field is required.
-type PraxisSelectedUpstreamMatch struct {
+type SelectedUpstreamMatch struct {
 	// applicationProtocol is the selected cluster's application protocol.
 	// +optional
 	ApplicationProtocol *string `json:"applicationProtocol,omitempty"`
@@ -133,21 +133,21 @@ type PraxisSelectedUpstreamMatch struct {
 	ApplicationProvider *string `json:"applicationProvider,omitempty"`
 }
 
-// PraxisResponseCondition gates a filter entry on response properties.
+// ResponseCondition gates a filter entry on response properties.
 // Exactly one of when or unless must be set.
 // +kubebuilder:validation:XValidation:rule="has(self.when) != has(self.unless)",message="exactly one of when or unless must be set"
-type PraxisResponseCondition struct {
+type ResponseCondition struct {
 	// when runs response hooks only when the response matches.
 	// +optional
-	When *PraxisResponseMatch `json:"when,omitempty"`
+	When *ResponseMatch `json:"when,omitempty"`
 
 	// unless skips response hooks when the response matches.
 	// +optional
-	Unless *PraxisResponseMatch `json:"unless,omitempty"`
+	Unless *ResponseMatch `json:"unless,omitempty"`
 }
 
-// PraxisResponseMatch defines response matching criteria. All fields are ANDed.
-type PraxisResponseMatch struct {
+// ResponseMatch defines response matching criteria. All fields are ANDed.
+type ResponseMatch struct {
 	// status matches one of the listed HTTP status codes (100-599).
 	// +optional
 	// +kubebuilder:validation:items:Minimum=100

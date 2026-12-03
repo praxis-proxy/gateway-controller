@@ -66,15 +66,15 @@ var _ = Describe("TLS-enabled Proxy", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: "tls-gateway", Namespace: namespace.Name},
 				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []praxisv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.Listener{{
 						Name: "https", Port: proxyTLSPort, FilterChains: []string{"main"},
-						TLS: &praxisv1alpha1.PraxisListenerTLS{
-							CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: certSecret.Name},
+						TLS: &praxisv1alpha1.ListenerTLS{
+							CertificateRef: praxisv1alpha1.LocalReference{Name: certSecret.Name},
 						},
 					}},
 					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []praxisv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.FilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},
