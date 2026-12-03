@@ -17,6 +17,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
 )
@@ -1131,5 +1132,151 @@ func TestReconcileProxy_ChildNamingAndSelectors(t *testing.T) {
 	}
 	if svc.Spec.Ports[0].Port != 8080 {
 		t.Errorf("service port number = %d, want the listener port 8080", svc.Spec.Ports[0].Port)
+	}
+}
+
+func TestStatusOnlyProxyUpdate(t *testing.T) {
+	t.Parallel()
+
+	base := func() *proxyv1alpha1.Proxy {
+		return &proxyv1alpha1.Proxy{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "gw", Generation: 1},
+			Spec:       proxyv1alpha1.ProxySpec{Image: "ghcr.io/praxis-proxy/praxis:latest"},
+		}
+	}
+
+	tests := []struct {
+		name       string
+		oldProxy   *proxyv1alpha1.Proxy
+		newProxy   *proxyv1alpha1.Proxy
+		wantStatus bool
+	}{
+		{
+			name:       "identical proxies are a status-only update",
+			oldProxy:   base(),
+			newProxy:   base(),
+			wantStatus: true,
+		},
+		{
+			name:     "a status write alone is a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				proxy.Status.ServingReplicas = 3
+				return proxy
+			}(),
+			wantStatus: true,
+		},
+		{
+			name:     "a spec change is not a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				proxy.Generation = 2
+				proxy.Spec.Image = "ghcr.io/praxis-proxy/praxis:other"
+				return proxy
+			}(),
+			wantStatus: false,
+		},
+		{
+			name:     "an annotation-only change is not a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				proxy.Annotations = map[string]string{"praxis.io/resolved-touch": "true"}
+				return proxy
+			}(),
+			wantStatus: false,
+		},
+		{
+			// Status is a subresource, so the API server bumps
+			// generation only for spec. Treating the bump alone as a
+			// change is what lets the comparison skip the spec.
+			name:     "a generation bump alone is not a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				proxy.Generation = 2
+				return proxy
+			}(),
+			wantStatus: false,
+		},
+		{
+			// Deletion is delivered as an update first; the proxy must
+			// reconcile to observe its own deletion timestamp.
+			name:     "a deletion timestamp is not a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				now := metav1.Now()
+				proxy.DeletionTimestamp = &now
+				proxy.Finalizers = []string{"praxis.io/test"}
+				return proxy
+			}(),
+			wantStatus: false,
+		},
+		{
+			// managedFields churns on every write without describing a
+			// change the controller consumes.
+			name:     "a managedFields-only change is a status-only update",
+			oldProxy: base(),
+			newProxy: func() *proxyv1alpha1.Proxy {
+				proxy := base()
+				proxy.ManagedFields = []metav1.ManagedFieldsEntry{{
+					Manager:   "gateway-controller",
+					Operation: metav1.ManagedFieldsOperationUpdate,
+				}}
+				return proxy
+			}(),
+			wantStatus: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := statusOnlyProxyUpdate(tt.oldProxy, tt.newProxy); got != tt.wantStatus {
+				t.Errorf("statusOnlyProxyUpdate() = %v, want %v", got, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func TestIgnoreStatusOnlyProxyUpdates(t *testing.T) {
+	t.Parallel()
+
+	proxyPredicate := ignoreStatusOnlyProxyUpdates()
+
+	// Every write the API server accepts bumps resourceVersion, so the
+	// fixtures carry distinct ones: an update that shares a
+	// resourceVersion is a resync, not a write.
+	oldProxy := &proxyv1alpha1.Proxy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "gw", ResourceVersion: "1"},
+	}
+	statusOnly := oldProxy.DeepCopy()
+	statusOnly.ResourceVersion = "2"
+	statusOnly.Status.ServingReplicas = 3
+	specChanged := oldProxy.DeepCopy()
+	specChanged.ResourceVersion = "2"
+	specChanged.Generation = 2
+	specChanged.Spec.Image = "changed"
+
+	if proxyPredicate.Update(event.UpdateEvent{ObjectOld: oldProxy, ObjectNew: statusOnly}) {
+		t.Error("Update() = true for a status-only change, want false")
+	}
+	if !proxyPredicate.Update(event.UpdateEvent{ObjectOld: oldProxy, ObjectNew: specChanged}) {
+		t.Error("Update() = false for a spec change, want true")
+	}
+	// The informer's periodic resync is the safety net for a missed
+	// event; filtering it as an unchanged object would remove it.
+	if !proxyPredicate.Update(event.UpdateEvent{ObjectOld: oldProxy, ObjectNew: oldProxy.DeepCopy()}) {
+		t.Error("Update() = false for a resync of an unchanged proxy, want true")
+	}
+	if !proxyPredicate.Create(event.CreateEvent{Object: oldProxy}) {
+		t.Error("Create() = false, want true")
+	}
+	if !proxyPredicate.Delete(event.DeleteEvent{Object: oldProxy}) {
+		t.Error("Delete() = false, want true")
 	}
 }

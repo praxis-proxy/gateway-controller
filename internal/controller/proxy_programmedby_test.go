@@ -13,9 +13,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
 )
@@ -692,6 +695,99 @@ func TestMapPolicyUpdateToProxies(t *testing.T) {
 			var gotProxies []types.NamespacedName
 			for _, req := range got {
 				gotProxies = append(gotProxies, req.NamespacedName)
+			}
+			slices.SortFunc(gotProxies, func(a, b types.NamespacedName) int {
+				if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
+					return c
+				}
+				return strings.Compare(a.Name, b.Name)
+			})
+			if !reflect.DeepEqual(gotProxies, test.wantProxies) {
+				t.Errorf("proxies = %v, want %v", gotProxies, test.wantProxies)
+			}
+		})
+	}
+}
+
+// TestEnqueuePolicyDeleteProxies covers the delete branch of the
+// Policy watch. The proxy's own status writes no longer re-enter
+// Reconcile, so this mapping is the only thing that re-renders a proxy
+// whose referenced policy was deleted; without it the stale document
+// stays in the published ConfigMap and the status keeps claiming
+// Accepted=True until the informer resync.
+func TestEnqueuePolicyDeleteProxies(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	// A proxy in another namespace referencing default/policy-a.
+	crossNamespaceProxy := proxyReferencingTestPolicy("other", "cross")
+	crossNamespaceProxy.Spec.FilterChains[0].Filters[0].Ref.Namespace = "default"
+
+	// A proxy with no policy reference at all.
+	bystander := guardTestProxy()
+	bystander.Name = "bystander"
+
+	tests := []struct {
+		name        string
+		seed        []client.Object
+		object      client.Object
+		wantProxies []types.NamespacedName
+	}{
+		{
+			name: "delete enqueues every referencing proxy across namespaces",
+			seed: []client.Object{
+				proxyReferencingTestPolicy("default", "gw"),
+				crossNamespaceProxy,
+				bystander,
+			},
+			object: programmedByTestPolicy("default", 1),
+			wantProxies: []types.NamespacedName{
+				{Namespace: "default", Name: "gw"},
+				{Namespace: "other", Name: "cross"},
+			},
+		},
+		{
+			name:        "delete with no referencing proxies enqueues nothing",
+			seed:        []client.Object{bystander},
+			object:      programmedByTestPolicy("default", 1),
+			wantProxies: nil,
+		},
+		{
+			// The informer can deliver a tombstone for a type other
+			// than Policy; the handler must not panic on it.
+			name:        "a non-policy object enqueues nothing",
+			seed:        []client.Object{proxyReferencingTestPolicy("default", "gw")},
+			object:      guardTestProxy(),
+			wantProxies: nil,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			scheme := proxyTestScheme(t)
+			seed := make([]client.Object, 0, len(test.seed))
+			for _, obj := range test.seed {
+				seed = append(seed, obj.DeepCopyObject().(client.Object))
+			}
+			cl := proxyTestClientBuilder(scheme).
+				WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+				WithObjects(seed...).
+				Build()
+			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+
+			queue := workqueue.NewTypedRateLimitingQueue(
+				workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+			defer queue.ShutDown()
+
+			r.enqueuePolicyDeleteProxies(ctx, event.DeleteEvent{Object: test.object}, queue)
+
+			var gotProxies []types.NamespacedName
+			for queue.Len() > 0 {
+				req, _ := queue.Get()
+				gotProxies = append(gotProxies, req.NamespacedName)
+				queue.Done(req)
 			}
 			slices.SortFunc(gotProxies, func(a, b types.NamespacedName) int {
 				if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {

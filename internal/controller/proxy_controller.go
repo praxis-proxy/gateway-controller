@@ -11,6 +11,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,11 +21,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
@@ -1024,15 +1027,62 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 
 func (r *ProxyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&proxyv1alpha1.Proxy{}).
+		For(&proxyv1alpha1.Proxy{}, builder.WithPredicates(ignoreStatusOnlyProxyUpdates())).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Watches(&proxyv1alpha1.Policy{}, &handler.Funcs{
 			CreateFunc: r.enqueuePolicyCreateProxies,
 			UpdateFunc: r.enqueuePolicyUpdateProxies,
+			DeleteFunc: r.enqueuePolicyDeleteProxies,
 		}).
 		Complete(r)
+}
+
+// ignoreStatusOnlyProxyUpdates skips reconciles for Proxy updates that
+// changed only status: reconciling the controller's own status write
+// just repeats the same render against unchanged inputs. Spec and
+// other metadata changes still pass through, as does the periodic
+// resync — it carries the same object on both sides, so it is matched
+// on resourceVersion rather than filtered as an unchanged object.
+func ignoreStatusOnlyProxyUpdates() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldProxy, oldOK := e.ObjectOld.(*proxyv1alpha1.Proxy)
+			newProxy, newOK := e.ObjectNew.(*proxyv1alpha1.Proxy)
+			if !oldOK || !newOK {
+				return true
+			}
+			if oldProxy.ResourceVersion == newProxy.ResourceVersion {
+				return true
+			}
+			return !statusOnlyProxyUpdate(oldProxy, newProxy)
+		},
+	}
+}
+
+// statusOnlyProxyUpdate reports whether an update changed only the
+// proxy's status.
+//
+// Proxy models status as a subresource, so the API server bumps
+// generation on writes to spec and on nothing else: an unchanged
+// generation rules out a spec change without walking the filter
+// chains. What remains is metadata — labels, annotations, finalizers,
+// owner references, a deletion timestamp — compared with the two
+// fields every write touches zeroed. This runs on every Proxy update
+// event the informer delivers, so it compares metadata in place
+// rather than deep-copying the object to clear its status.
+func statusOnlyProxyUpdate(oldProxy, newProxy *proxyv1alpha1.Proxy) bool {
+	if oldProxy.Generation != newProxy.Generation {
+		return false
+	}
+	// Shallow struct copies: the assignments below rebind the copies'
+	// own fields, and nothing here mutates the maps and slices the
+	// copies share with the informer's objects.
+	oldMeta, newMeta := oldProxy.ObjectMeta, newProxy.ObjectMeta
+	oldMeta.ResourceVersion, newMeta.ResourceVersion = "", ""
+	oldMeta.ManagedFields, newMeta.ManagedFields = nil, nil
+	return apiequality.Semantic.DeepEqual(oldMeta, newMeta)
 }
 
 // enqueuePolicyCreateProxies maps a Policy create event to the
@@ -1052,11 +1102,29 @@ func (r *ProxyReconciler) enqueuePolicyCreateProxies(ctx context.Context, e even
 	}
 }
 
+// enqueuePolicyDeleteProxies maps a Policy delete event to the proxies
+// whose published configuration still renders it. The policy's own
+// bookkeeping dies with it, but the proxy side outlives the deletion:
+// its ConfigMap still embeds the document and its status still reports
+// Accepted=True, and no other watch enqueues it. Each enqueued proxy
+// re-renders, fails on the missing reference and reports
+// ConfigRenderError while the last valid configuration stays
+// published. A delete and recreate can surface that state in between,
+// though one close enough together is collapsed by the workqueue into
+// a single reconcile that sees only the replacement. IndexPolicyRef
+// indexes Proxy objects, so it still resolves once the Policy is gone.
+func (r *ProxyReconciler) enqueuePolicyDeleteProxies(ctx context.Context, e event.DeleteEvent, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+	policy, ok := e.Object.(*proxyv1alpha1.Policy)
+	if !ok {
+		return
+	}
+	for _, req := range r.referencingProxies(ctx, policy) {
+		queue.Add(req)
+	}
+}
+
 // enqueuePolicyUpdateProxies maps a Policy update event to the proxies
-// that must reconcile because of it. Delete events are not mapped: a
-// deleted policy's tracking entries are gone with it, and a
-// replacement is announced by a create event, which is mapped
-// separately.
+// that must reconcile because of it.
 func (r *ProxyReconciler) enqueuePolicyUpdateProxies(ctx context.Context, e event.UpdateEvent, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
 	oldPolicy, oldOK := e.ObjectOld.(*proxyv1alpha1.Policy)
 	newPolicy, newOK := e.ObjectNew.(*proxyv1alpha1.Policy)

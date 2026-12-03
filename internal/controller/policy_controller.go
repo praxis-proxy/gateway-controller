@@ -9,9 +9,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -108,7 +110,15 @@ func (r *PolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&proxyv1alpha1.Policy{}).
-		Watches(&proxyv1alpha1.Proxy{}, handler.EnqueueRequestsFromMapFunc(r.mapProxyToPolicies)).
+		// UsedBy is computed from the proxies' filter chains, so a
+		// generation bump is the precise update signal and status
+		// writes fan out nothing. The map handler maps the old object
+		// as well as the new one, so a spec edit that drops a policyRef
+		// still reconciles the policy losing the reference.
+		Watches(&proxyv1alpha1.Proxy{},
+			handler.EnqueueRequestsFromMapFunc(r.mapProxyToPolicies),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+		).
 		Named("policy").
 		Complete(r)
 }
