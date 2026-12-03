@@ -1329,8 +1329,9 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(BeTrue())
 
 		reconciler := &praxis.ProxyReconciler{
-			Client: mgrClient,
-			Scheme: mgrClient.Scheme(),
+			Client:    mgrClient,
+			APIReader: k8sClient,
+			Scheme:    mgrClient.Scheme(),
 		}
 		result, err := reconciler.Reconcile(ctx, reconcile.Request{
 			NamespacedName: client.ObjectKeyFromObject(proxy),

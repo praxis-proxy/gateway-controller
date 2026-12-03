@@ -226,7 +226,7 @@ func TestReconcileProxyRecordsOutcomeMetrics(t *testing.T) {
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(invalid, renderErr, pending, gone, healthy).
 		Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme, metrics: rec}
 
 	key := func(name string) ctrl.Request {
 		return ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "default", Name: name}}
@@ -309,7 +309,7 @@ func TestReconcileProxyRecordsPublicationFailures(t *testing.T) {
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(guardTestProxy(), unownedConfigMap()).
 		Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme, metrics: rec}
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{
 		NamespacedName: types.NamespacedName{Namespace: "default", Name: "gw"},
@@ -406,7 +406,7 @@ func TestReconcilePolicyCountsConflictOnStaleStatusPatch(t *testing.T) {
 			) error {
 				if !injected {
 					injected = true
-					proxyReconciler := &ProxyReconciler{Client: c, Scheme: scheme, metrics: rec}
+					proxyReconciler := &ProxyReconciler{Client: c, APIReader: c, Scheme: scheme, metrics: rec}
 					if err := proxyReconciler.recordProxyOnPolicy(ctx,
 						types.NamespacedName{Namespace: "default", Name: policy.Name}, "default/gw",
 						renderedPolicy{Generation: policy.Generation, UID: policy.UID}); err != nil {
@@ -471,7 +471,7 @@ func TestRecordProxyOnPolicyCountsConflictOnStaleStatusPatch(t *testing.T) {
 		}).
 		Build()
 
-	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme, metrics: rec}
 	err := r.recordProxyOnPolicy(ctx,
 		types.NamespacedName{Namespace: "default", Name: policy.Name}, "default/gw",
 		renderedPolicy{Generation: policy.Generation, UID: policy.UID})
@@ -510,7 +510,7 @@ func TestReconcileProxyRecordsServiceFamilyConflict(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy, svc).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme, metrics: rec}
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{
 		NamespacedName: types.NamespacedName{Namespace: "default", Name: "gw"},
@@ -571,7 +571,7 @@ func TestReconcileProxyRecordsPublicationFailureStages(t *testing.T) {
 				WithObjects(guardTestProxy()).
 				WithInterceptorFuncs(interceptor.Funcs{Create: tc.failing}).
 				Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme, metrics: rec}
 
 			if _, err := r.Reconcile(ctx, ctrl.Request{
 				NamespacedName: types.NamespacedName{Namespace: "default", Name: "gw"},

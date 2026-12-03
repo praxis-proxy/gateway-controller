@@ -101,8 +101,9 @@ var _ = Describe("Cache scoping and direct child reads", func() {
 		// object, which only the direct path does: the scoped cache
 		// reports the unlabeled ConfigMap as absent.
 		reconciler := &praxis.ProxyReconciler{
-			Client: mgrClient,
-			Scheme: mgrClient.Scheme(),
+			Client:    mgrClient,
+			APIReader: k8sClient,
+			Scheme:    mgrClient.Scheme(),
 		}
 		_, err := reconciler.Reconcile(ctx, reconcile.Request{
 			NamespacedName: client.ObjectKeyFromObject(proxy),

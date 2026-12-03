@@ -154,7 +154,7 @@ func TestReconcileService_IPFamilies(t *testing.T) {
 			}}
 			scheme := proxyTestScheme(t)
 			cl := proxyTestClientBuilder(scheme).WithObjects(proxy).Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 			if err := r.reconcileService(context.Background(), proxy); err != nil {
 				t.Fatalf("reconcile service: %v", err)
@@ -318,7 +318,7 @@ func TestReconcileProxy_ServiceFamilyConflict(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy, svc).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	// The default bind accepts only IPv4 and cannot serve the retained
@@ -404,7 +404,7 @@ func TestReconcileProxy_MixedBindsReconcileIdempotently(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	for reconcile := 1; reconcile <= 3; reconcile++ {
@@ -462,7 +462,7 @@ func TestReconcileService_RetainsAllocatedNodePorts(t *testing.T) {
 				return c.Update(ctx, obj, opts...)
 			},
 		}).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 	if err := r.reconcileService(ctx, proxy); err != nil {
 		t.Fatalf("reconcile service: %v", err)
@@ -498,7 +498,7 @@ func TestReconcileService_ClearsNodePortsWhenLeavingNodePortType(t *testing.T) {
 	proxy := guardTestProxy()
 	svc := nodePortServiceFor(proxy, 31234)
 	cl := proxyTestClientBuilder(scheme).WithObjects(proxy, svc).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 	if err := r.reconcileService(ctx, proxy); err != nil {
 		t.Fatalf("reconcile service: %v", err)

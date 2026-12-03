@@ -52,6 +52,16 @@ const (
 
 type ProxyReconciler struct {
 	client.Client
+
+	// APIReader reads straight from the API server, bypassing the manager
+	// cache. Referenced Secrets are read through it because this controller
+	// requests only get on Secrets: under a manager that serves Secret reads
+	// from a cache, controller-runtime starts an informer whose list/watch
+	// the RBAC denies. Reading directly keeps the controller correct inside
+	// a downstream manager it does not configure, so ClientOptions becomes
+	// an optimisation rather than a correctness requirement.
+	APIReader client.Reader
+
 	Scheme *runtime.Scheme
 	// metrics records the operator-facing outcome of each reconcile.
 	// Nil means the process default, whose series are registered on
@@ -441,7 +451,7 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 		}
 		name := listener.TLS.CertificateRef.Name
 		secret := &corev1.Secret{}
-		err := r.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: name}, secret)
+		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: name}, secret)
 		switch {
 		case apierrors.IsNotFound(err):
 			unresolved = append(unresolved, fmt.Sprintf("listener %q: TLS certificate secret %q not found", listener.Name, name))
@@ -457,7 +467,7 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 	}
 	for _, env := range proxy.Spec.SecretEnv {
 		secret := &corev1.Secret{}
-		err := r.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: env.SecretRef.Name}, secret)
+		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: env.SecretRef.Name}, secret)
 		switch {
 		case apierrors.IsNotFound(err):
 			unresolved = append(unresolved, fmt.Sprintf("secretEnv %q: secret %q not found", env.Name, env.SecretRef.Name))

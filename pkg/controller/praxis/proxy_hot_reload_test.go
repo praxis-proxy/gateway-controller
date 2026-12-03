@@ -79,7 +79,7 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 			cl := proxyTestClientBuilder(scheme).
 				WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 				WithObjects(proxy).Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 			key := client.ObjectKeyFromObject(proxy)
 			reconcile := func() {
 				t.Helper()
@@ -212,7 +212,7 @@ func TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate(t *testing.T) {
 			},
 		}).
 		Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 	reconcile := func() {
 		t.Helper()

@@ -110,6 +110,19 @@ New tests should be added to the appropriate suite based on scope. See
 
 When modifying controllers or adding new ones:
 
+**Registration:**
+- Register through the layer's `AddToManager(mgr, Options{})`, not by
+  constructing reconcilers at the call site. A new controller is added
+  inside that function, so every caller picks it up
+- `PolicyReconciler.SetupWithManager` installs the field indexes both
+  praxis controllers use, as a side effect of its own registration, so
+  do not install them separately
+- `ProxyReconciler` needs an `APIReader` as well as a `Client`:
+  referenced Secrets are read uncached, because this controller requests
+  only `get` on Secrets and a cached read would start an informer whose
+  list/watch is denied. `AddToManager` supplies it; tests must pass one
+  too or the Secret path nil-panics
+
 **Status updates:**
 - Use `Patch` with `client.MergeFrom(resource.DeepCopy())` instead of `Update`
 - Safer for concurrent updates; multiple controllers can update different status fields

@@ -287,7 +287,7 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			cl := proxyTestClientBuilder(scheme).
 				WithObjects(proxy.DeepCopy(), tt.existing).
 				Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 			err := tt.reconcile(context.Background(), r)
 			if !apierrors.IsConflict(err) {
@@ -432,7 +432,7 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 				builder = builder.WithObjects(tt.existing)
 			}
 			cl := builder.Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 			if err := tt.reconcile(context.Background(), r); err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -491,7 +491,7 @@ func TestReconcileProxy_RenderErrorBoundsConditionMessage(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
@@ -563,7 +563,7 @@ func TestReconcileProxy_PublishedRevisionRecordsCompletedWrites(t *testing.T) {
 			cl := proxyTestClientBuilder(scheme).
 				WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 				WithObjects(proxy, tc.unowned).Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 			key := client.ObjectKeyFromObject(proxy)
 
 			if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
@@ -610,7 +610,7 @@ func TestReconcileProxy_UnresolvedReferences(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
@@ -689,7 +689,7 @@ func TestReconcileProxy_UnresolvedReferencesBoundsMessage(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
@@ -834,7 +834,7 @@ func TestResolveReferences(t *testing.T) {
 
 			cl := proxyTestClientBuilder(scheme).
 				WithObjects(tc.objects...).Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 			got := r.resolveReferences(ctx, tc.proxy)
 			if !reflect.DeepEqual(got, tc.want) {
@@ -1022,7 +1022,7 @@ func TestReconcileConfigMap_LiveUpdates(t *testing.T) {
 	proxy := guardTestProxy()
 	scheme := proxyTestScheme(t)
 	cl := proxyTestClientBuilder(scheme).WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	ctx := context.Background()
 	for _, config := range []string{"config-v1", "config-v2", "config-v2"} {
 		if err := r.reconcileConfigMap(ctx, proxy, config); err != nil {
@@ -1079,7 +1079,7 @@ func TestReconcileProxy_ChildNamingAndSelectors(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {

@@ -37,7 +37,7 @@ func TestUpdateReadyStatus_DesiredWorkload(t *testing.T) {
 			}
 			scheme := proxyTestScheme(t)
 			cl := proxyTestClientBuilder(scheme).WithObjects(deploy).Build()
-			r := &ProxyReconciler{Client: cl, Scheme: scheme}
+			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 			if err := r.updateReadyStatus(context.Background(), proxy); err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +71,7 @@ func TestUpdateReadyStatus_StaleScale(t *testing.T) {
 	}
 	scheme := proxyTestScheme(t)
 	cl := proxyTestClientBuilder(scheme).WithObjects(deploy).Build()
-	r := &ProxyReconciler{Client: cl, Scheme: scheme}
+	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	if err := r.updateReadyStatus(context.Background(), proxy); err != nil {
 		t.Fatal(err)
 	}
