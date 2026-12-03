@@ -1131,6 +1131,121 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 
+	It("should re-render every referencing proxy when a policy's spec changes", func(ctx context.Context) {
+		bodyAccess := proxyv1alpha1.BodyAccessReadWrite
+		policy := &proxyv1alpha1.Policy{
+			ObjectMeta: metav1.ObjectMeta{Name: "spec-change-policy", Namespace: "default"},
+			Spec: proxyv1alpha1.PolicySpec{
+				Document: "kind: policy-document",
+				Filter:   &proxyv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
+			},
+		}
+		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
+		DeferCleanup(func(ctx context.Context) error {
+			return client.IgnoreNotFound(k8sClient.Delete(ctx, policy))
+		})
+
+		proxy := validProxy("policy-spec-change")
+		proxy.Spec.FilterChains[0].Filters[0] = policyRefEntry(policy.Name)
+		createProxy(ctx, proxy)
+
+		configMapKey := types.NamespacedName{Name: proxy.Name + "-config", Namespace: proxy.Namespace}
+		Eventually(func(gom Gomega, ctx context.Context) {
+			cm := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, configMapKey, cm)).To(Succeed())
+			gom.Expect(cm.Data["config.yaml"]).To(ContainSubstring("body_access: read_write"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		// Flip the policy's filter config without touching the proxy:
+		// only the policy watch's spec-change branch can trigger the
+		// proxy to pick this up.
+		Eventually(func(ctx context.Context) error {
+			got := &proxyv1alpha1.Policy{}
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), got); err != nil {
+				return err
+			}
+			readOnly := proxyv1alpha1.BodyAccessReadOnly
+			got.Spec.Filter.BodyAccess = &readOnly
+			return k8sClient.Update(ctx, got)
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			cm := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, configMapKey, cm)).To(Succeed())
+			gom.Expect(cm.Data["config.yaml"]).To(ContainSubstring("body_access: read_only"))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should re-render referencing proxies when a policy is deleted", func(ctx context.Context) {
+		bodyAccess := proxyv1alpha1.BodyAccessReadWrite
+		policy := &proxyv1alpha1.Policy{
+			ObjectMeta: metav1.ObjectMeta{Name: "deleted-policy", Namespace: "default"},
+			Spec: proxyv1alpha1.PolicySpec{
+				Document: "kind: policy-document",
+				Filter:   &proxyv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
+			},
+		}
+		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
+		DeferCleanup(func(ctx context.Context) error {
+			return client.IgnoreNotFound(k8sClient.Delete(ctx, policy))
+		})
+
+		proxy := validProxy("policy-deleted")
+		proxy.Spec.FilterChains[0].Filters[0] = policyRefEntry(policy.Name)
+		createProxy(ctx, proxy)
+
+		configMapKey := types.NamespacedName{Name: proxy.Name + "-config", Namespace: proxy.Namespace}
+		var published string
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &proxyv1alpha1.Proxy{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
+			condition := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			gom.Expect(condition).NotTo(BeNil())
+			gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue))
+
+			cm := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, configMapKey, cm)).To(Succeed())
+			gom.Expect(cm.Data["config.yaml"]).To(ContainSubstring("body_access: read_write"))
+			published = cm.Data["config.yaml"]
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		// Delete the policy without touching the proxy. Only the policy
+		// watch's delete branch can enqueue the proxy: its own status
+		// writes no longer re-enter Reconcile, and its owned children
+		// are unaffected by the deletion.
+		Expect(k8sClient.Delete(ctx, policy)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &proxyv1alpha1.Proxy{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
+			for _, conditionType := range []string{
+				proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
+			} {
+				condition := meta.FindStatusCondition(got.Status.Conditions, conditionType)
+				gom.Expect(condition).NotTo(BeNil())
+				gom.Expect(condition.Status).To(Equal(metav1.ConditionFalse))
+				gom.Expect(condition.Reason).To(Equal("ConfigRenderError"))
+			}
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+		// The render fails before anything is published, so the last
+		// valid configuration is still the one the data plane loads,
+		// and Programmed still describes it. The render-error path
+		// deliberately leaves Programmed alone — unlike the validation
+		// path, which sets every condition False — because the
+		// published ConfigMap is untouched and still valid.
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, configMapKey, cm)).To(Succeed())
+		Expect(cm.Data["config.yaml"]).To(Equal(published))
+
+		got := &proxyv1alpha1.Proxy{}
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
+		programmed := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+		Expect(programmed).NotTo(BeNil())
+		Expect(programmed.Status).To(Equal(metav1.ConditionTrue))
+		Expect(programmed.Reason).To(Equal("ConfigPublished"))
+	})
+
 	It("should retain valid configuration when an unresolved policy reference is introduced", func(ctx context.Context) {
 		proxy := validProxy("unresolved-transition")
 		createProxy(ctx, proxy)
@@ -1206,5 +1321,104 @@ var _ = Describe("Proxy Controller", func() {
 		})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result).To(Equal(ctrl.Result{}))
+	})
+})
+
+var _ = Describe("Proxy owned-child reconciliation", func() {
+	// waitForChildren returns the proxy's owned ConfigMap, Deployment and
+	// Service once all three exist.
+	waitForChildren := func(ctx context.Context, proxy *proxyv1alpha1.Proxy) (
+		*corev1.ConfigMap, *appsv1.Deployment, *corev1.Service,
+	) {
+		cm, deploy, svc := &corev1.ConfigMap{}, &appsv1.Deployment{}, &corev1.Service{}
+		Eventually(func(gom Gomega, ctx context.Context) {
+			gom.Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Namespace: proxy.Namespace, Name: proxy.Name + "-config",
+			}, cm)).To(Succeed())
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), deploy)).To(Succeed())
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), svc)).To(Succeed())
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+		return cm, deploy, svc
+	}
+
+	It("should recreate a deleted owned ConfigMap", func(ctx context.Context) {
+		proxy := validProxy("recreate-cm")
+		createProxy(ctx, proxy)
+		cm, _, _ := waitForChildren(ctx, proxy)
+		originalUID := cm.UID
+
+		Expect(k8sClient.Delete(ctx, cm)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cm), got)).To(Succeed())
+			gom.Expect(got.UID).NotTo(Equal(originalUID))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should recreate a deleted owned Deployment", func(ctx context.Context) {
+		proxy := validProxy("recreate-deploy")
+		createProxy(ctx, proxy)
+		_, deploy, _ := waitForChildren(ctx, proxy)
+		originalUID := deploy.UID
+
+		Expect(k8sClient.Delete(ctx, deploy)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &appsv1.Deployment{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(deploy), got)).To(Succeed())
+			gom.Expect(got.UID).NotTo(Equal(originalUID))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should recreate a deleted owned Service", func(ctx context.Context) {
+		proxy := validProxy("recreate-svc")
+		createProxy(ctx, proxy)
+		_, _, svc := waitForChildren(ctx, proxy)
+		originalUID := svc.UID
+
+		Expect(k8sClient.Delete(ctx, svc)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &corev1.Service{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(svc), got)).To(Succeed())
+			gom.Expect(got.UID).NotTo(Equal(originalUID))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should revert drift in an owned ConfigMap's rendered configuration", func(ctx context.Context) {
+		proxy := validProxy("drift-cm")
+		createProxy(ctx, proxy)
+		cm, _, _ := waitForChildren(ctx, proxy)
+		rendered := cm.Data["config.yaml"]
+		Expect(rendered).To(ContainSubstring("rate_limit"))
+
+		cm.Data["config.yaml"] = "filter_chains: []\n"
+		Expect(k8sClient.Update(ctx, cm)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &corev1.ConfigMap{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cm), got)).To(Succeed())
+			gom.Expect(got.Data["config.yaml"]).To(Equal(rendered))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+	})
+
+	It("should revert drift in an owned Deployment's replica count", func(ctx context.Context) {
+		proxy := validProxy("drift-deploy")
+		createProxy(ctx, proxy)
+		_, deploy, _ := waitForChildren(ctx, proxy)
+		Expect(deploy.Spec.Replicas).NotTo(BeNil())
+		Expect(*deploy.Spec.Replicas).To(Equal(int32(1)))
+
+		drifted := int32(5)
+		deploy.Spec.Replicas = &drifted
+		Expect(k8sClient.Update(ctx, deploy)).To(Succeed())
+
+		Eventually(func(gom Gomega, ctx context.Context) {
+			got := &appsv1.Deployment{}
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(deploy), got)).To(Succeed())
+			gom.Expect(got.Spec.Replicas).NotTo(BeNil())
+			gom.Expect(*got.Spec.Replicas).To(Equal(int32(1)))
+		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 })
