@@ -26,10 +26,15 @@ the proxy and mounting them into the Praxis container are tracked separately, so
 until then a proxy with a policy reference renders and reports `Accepted=True`
 while its runtime has no policy document to load. A missing `Policy` fails
 rendering with `Accepted=False` and `ResolvedRefs=False` (`ConfigRenderError`),
-and the last valid configuration stays published. The controller does not yet
-watch `Policy` resources, so editing or deleting a referenced `Policy` does not
-re-render the proxy until another event triggers reconciliation (tracked in
-[#20](https://github.com/praxis-proxy/gateway-controller/issues/20)).
+and the last valid configuration stays published.
+
+The controller watches `Policy` resources, so creating, editing or deleting a
+referenced `Policy` re-renders every proxy that references it. A deletion makes
+that re-render fail like any missing reference, but `Programmed` stays `True`:
+it reports that a configuration reached the `ConfigMap`, which the failed
+render left untouched.
+
+Proxy updates that change only `.status` do not trigger a reconcile.
 
 ## Development
 
