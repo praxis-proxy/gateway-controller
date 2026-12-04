@@ -93,6 +93,9 @@ jobs:
       - name: Verify go.mod and go.sum are tidy
         run: make verify-tidy
 
+      - name: Verify the praxis core layer is consumable as a Go module
+        run: make verify-praxis-core-consumer
+
   # ----------------------------------------------------------------------------
   # Unit tests (hermetic: no cluster, no envtest binaries)
   # ----------------------------------------------------------------------------
