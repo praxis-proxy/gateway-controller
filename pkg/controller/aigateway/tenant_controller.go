@@ -82,6 +82,8 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, fmt.Errorf("list tenants in namespace %s: %w", req.Namespace, err)
 	}
 
+	tenant.Status.ObservedGeneration = tenant.Generation
+
 	// A nil owner means the cache has not yet observed this Tenant. It exists,
 	// so treat it as the owner; a later reconcile corrects this if another
 	// Tenant turns out to have the stronger claim.

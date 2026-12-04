@@ -27,8 +27,7 @@ const proxyTLSPort = int32(18443)
 var _ = Describe("TLS-enabled Proxy", func() {
 	It("serves HTTPS validated against the referenced certificate and refuses plaintext", SpecTimeout(5*time.Minute),
 		func(ctx context.Context) {
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 			clientImage := os.Getenv("E2E_CLIENT_IMAGE")
 			Expect(clientImage).NotTo(BeEmpty(), "set E2E_CLIENT_IMAGE to an HTTP client image available to the cluster")
 

@@ -164,9 +164,14 @@ type AIGatewaySpec struct {
 
 // AIGatewayStatus reports the observed state of an AIGateway.
 type AIGatewayStatus struct {
+	// observedGeneration is the latest generation inspected by this resource's controller.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// conditions describe the gateway state.
-	// The Ready condition reports that the spec is valid and the referenced
-	// Tenant is ready.
+	// The Ready condition reports that the referenced Tenant is ready, the
+	// spec is valid, and the Proxy realising the gateway is itself ready for
+	// the configuration applied to it.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
@@ -178,6 +183,8 @@ type AIGatewayStatus struct {
 // +kubebuilder:printcolumn:name="TenantRef",type=string,JSONPath=`.spec.tenantRef.name`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="aigateway name must not exceed 63 characters because the controller names the generated Proxy after it"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",message="aigateway name must be a lowercase DNS label (alphanumerics and hyphens, starting and ending with an alphanumeric) because the controller names the generated Proxy after it"
 
 // AIGateway declares a gateway that exposes AI services for one Tenant.
 // A Tenant may have multiple AIGateways. Each gateway declares its runtime,

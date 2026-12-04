@@ -63,6 +63,7 @@ var _ = Describe("Tenant Controller", func() {
 		got := &aigatewayv1alpha1.Tenant{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(tenant), got)).To(Succeed())
 		Expect(got.Spec).To(Equal(validTenantSpec()))
+		Expect(got.Status.ObservedGeneration).To(Equal(got.Generation))
 	})
 
 	It("marks a second Tenant Conflict and leaves the owner Ready", func(ctx context.Context) {

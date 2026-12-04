@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"context"
-	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,12 +29,8 @@ var _ = Describe("Proxy deletion", func() {
 	It("prunes policy tracking and garbage-collects owned children", SpecTimeout(5*time.Minute),
 		func(ctx context.Context) {
 			// Publication precedes any rollout, so the runtime never
-			// has to start for this story; the pinned image is used
-			// when the suite provides one, any image serves alone.
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			if image == "" {
-				image = "ghcr.io/praxis-proxy/praxis:latest"
-			}
+			// has to start for this story.
+			image := praxisImage()
 
 			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-deletion-"}}
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())

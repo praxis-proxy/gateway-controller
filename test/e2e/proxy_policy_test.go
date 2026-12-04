@@ -3,7 +3,6 @@ package e2e
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,8 +36,7 @@ const filterChainsRoot = "/var/run/praxis/filter-chains"
 var _ = Describe("Proxy policy documents", func() {
 	It("publishes a referenced Policy's document and mounts it where the filter reads it",
 		SpecTimeout(10*time.Minute), func(ctx context.Context) {
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 
 			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-policy-e2e-"}}
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
@@ -174,8 +172,7 @@ var _ = Describe("Proxy policy documents", func() {
 			// un-skip once PPE ships a suitable plugin.
 			Skip("pending Praxis Policy Engine support for a policy-document plugin that accepts a file reference")
 
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 
 			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-policy-files-e2e-"}}
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())

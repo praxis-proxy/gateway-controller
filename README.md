@@ -133,12 +133,25 @@ kubectl config use-context kind-gateway-controller-dev
 make test-e2e
 ```
 
-`make test-e2e` supplies the digest-pinned Linux/amd64 Praxis image defined in the
-Makefile. ARM hosts need emulation support or a native image override.
-For a local runtime build, load the image into the kind cluster and pass its image
-reference as `PRAXIS_E2E_IMAGE` to Make. Direct Ginkgo or `go test` invocations must
-set that environment variable explicitly. The test allows up to four minutes for
-ConfigMap projection and reload, and fails if prerequisites are unavailable.
+The suite runs against the digest-pinned Linux/amd64 Praxis image in
+`pkg/controller/aigateway`, which is also the runtime the AIGateway controller
+renders, so the tests and the product cannot drift apart. ARM hosts need
+emulation support or a native image override. For a local runtime build, load
+the image into the kind cluster and set `PRAXIS_IMAGE` — as a Make argument, an
+environment variable, or directly for Ginkgo or `go test`:
+
+```console
+make test-e2e PRAXIS_IMAGE=localhost/praxis:dev
+```
+
+`PRAXIS_IMAGE` reaches only the Proxy resources the suite authors directly. The
+deployed manager is installed without an image override, so a Proxy rendered
+from an AIGateway always runs the pinned default; the specs that exercise that
+path still need the pinned image to be pullable.
+
+The test allows up to four minutes for ConfigMap projection and reload, and fails
+if prerequisites are unavailable.
+
 The runtime's config watcher also needs headroom in the host's inotify instance
 budget; if the hot-reload spec times out in its propagation phase, see the
 [host requirements](test/README.md#host-requirements-for-the-hot-reload-scenario)

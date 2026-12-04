@@ -151,9 +151,17 @@ test-integration: manifests generate setup-envtest ginkgo ## Run integration tes
 	echo "$(GINKGO) $(GINKGO_FLAGS) ./test/integration/..."; \
 	$(GINKGO) $(GINKGO_FLAGS) ./test/integration/...
 
-# Published Praxis 0.8.0, linux/amd64. Pin the manifest so the runtime cannot
-# change underneath the traffic/reload assertions. Override for local builds.
-PRAXIS_E2E_IMAGE ?= ghcr.io/praxis-proxy/praxis@sha256:02a5e7f8b7999516e5311cb80deb40b43dd30ef98e0a1a8c92d6d6fdd15ace2b
+# PRAXIS_IMAGE overrides the Praxis runtime for the Proxy resources the e2e
+# suite authors itself. It has no default here: unset, the suite falls back to
+# the digest pinned in pkg/controller/aigateway, which is also the image the
+# AIGateway controller renders, so the tests and the product cannot drift onto
+# different runtimes. It does not reach the deployed manager, which kind-up
+# installs with no image override, so a Proxy rendered from an AIGateway always
+# runs the pinned default. make exports command-line and environment
+# definitions to recipes, so both of these reach the suite without the target
+# naming the variable:
+#   make test-e2e PRAXIS_IMAGE=ghcr.io/praxis-proxy/praxis@sha256:...
+#   PRAXIS_IMAGE=ghcr.io/praxis-proxy/praxis@sha256:... make test-e2e
 
 # Pinned curl 8.9.1 the IPv6-primary spec drives ClusterIP traffic with.
 # Override for local builds or mirroring.
@@ -161,7 +169,7 @@ E2E_CLIENT_IMAGE ?= curlimages/curl@sha256:8addc281f0ea517409209f76832b6ddc2cabc
 
 .PHONY: test-e2e
 test-e2e: ginkgo ## Run e2e tests against a kind cluster (see kind-up).
-	PRAXIS_E2E_IMAGE="$(PRAXIS_E2E_IMAGE)" E2E_CLIENT_IMAGE="$(E2E_CLIENT_IMAGE)" $(GINKGO) $(GINKGO_FLAGS) --timeout=30m ./test/e2e/...
+	E2E_CLIENT_IMAGE="$(E2E_CLIENT_IMAGE)" $(GINKGO) $(GINKGO_FLAGS) --timeout=30m ./test/e2e/...
 
 .PHONY: coverage
 coverage: setup-envtest ## Run unit and integration tests with coverage.

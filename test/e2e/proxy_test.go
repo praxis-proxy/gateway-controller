@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"time"
 
@@ -50,8 +49,7 @@ var _ = Describe("Proxy runtime", func() {
 	// and names the phase that blocked, not the spec timeout.
 	It("hot reloads filters without restarting and rolls out listener changes", SpecTimeout(12*time.Minute),
 		func(ctx context.Context) {
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 
 			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-e2e-"}}
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
@@ -174,8 +172,7 @@ var _ = Describe("Proxy runtime", func() {
 		})
 
 	It("serves the admin interface beyond loopback when opted in", SpecTimeout(5*time.Minute), func(ctx context.Context) {
-		image := os.Getenv("PRAXIS_E2E_IMAGE")
-		Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+		image := praxisImage()
 
 		namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-e2e-"}}
 		Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
@@ -244,8 +241,7 @@ var _ = Describe("Proxy runtime", func() {
 	})
 
 	It("blocks publication until a referenced TLS secret resolves", SpecTimeout(5*time.Minute), func(ctx context.Context) {
-		image := os.Getenv("PRAXIS_E2E_IMAGE")
-		Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+		image := praxisImage()
 
 		namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-e2e-"}}
 		Expect(k8sClient.Create(ctx, namespace)).To(Succeed())

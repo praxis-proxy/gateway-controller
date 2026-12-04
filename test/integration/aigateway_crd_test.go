@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -14,8 +15,9 @@ import (
 )
 
 // validAIGatewaySpec is the documented example from api-v1alpha1.md. The rejection
-// cases below each break one part of it, so a failure names the constraint that
-// is missing rather than any of the others.
+// cases below each break one part of it — or, where the name is what is on trial,
+// leave it whole — so a failure names the constraint that is missing rather than
+// any of the others.
 func validAIGatewaySpec() aigatewayv1alpha1.AIGatewaySpec {
 	return aigatewayv1alpha1.AIGatewaySpec{
 		TenantRef: aigatewayv1alpha1.LocalObjectReference{Name: "team-alpha"},
@@ -169,7 +171,7 @@ var _ = Describe("AIGateway CRD", func() {
 
 	// All validation tests (schema and CEL) are enforced by the apiserver in envtest.
 	DescribeTable("rejects an invalid AIGateway",
-		func(ctx context.Context, name string, breakSpec func(*aigatewayv1alpha1.AIGatewaySpec), expectedInError string) {
+		func(ctx context.Context, name string, mutate func(*aigatewayv1alpha1.AIGatewaySpec), expectedInError string) {
 			ns := newTestNamespace(ctx)
 			gw := &aigatewayv1alpha1.AIGateway{
 				ObjectMeta: metav1.ObjectMeta{
@@ -178,7 +180,7 @@ var _ = Describe("AIGateway CRD", func() {
 				},
 				Spec: validAIGatewaySpec(),
 			}
-			breakSpec(&gw.Spec)
+			mutate(&gw.Spec)
 
 			err := k8sClient.Create(ctx, gw)
 			Expect(err).To(HaveOccurred(), "the apiserver should have rejected this AIGateway")
@@ -324,16 +326,29 @@ var _ = Describe("AIGateway CRD", func() {
 				}
 			},
 			"spec.governance.authentication[0].keySource.secretRef.key"),
+
+		// Name validations. The controller names the generated Proxy after
+		// the gateway, and the Proxy CRD requires a DNS label. Both names
+		// below are legal DNS subdomains — which is all the apiserver asks of
+		// a custom resource name — so without the CRD's own rules they would
+		// be admitted and fail later, when the controller tried to create the
+		// Proxy. The spec is left valid, because the name is what is on trial.
+		Entry("a dotted name", "team.alpha.gw",
+			func(*aigatewayv1alpha1.AIGatewaySpec) {},
+			"the controller names the generated Proxy after it"),
+		Entry("a name one character over the limit", strings.Repeat("a", 64),
+			func(*aigatewayv1alpha1.AIGatewaySpec) {},
+			"must not exceed 63 characters"),
 	)
 
-	DescribeTable("accepts a valid capability combination",
-		func(ctx context.Context, name string, setCapabilities func(*aigatewayv1alpha1.AIGatewaySpec)) {
+	DescribeTable("accepts a valid AIGateway",
+		func(ctx context.Context, name string, mutate func(*aigatewayv1alpha1.AIGatewaySpec)) {
 			ns := newTestNamespace(ctx)
 			gw := &aigatewayv1alpha1.AIGateway{
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 				Spec:       validAIGatewaySpec(),
 			}
-			setCapabilities(&gw.Spec)
+			mutate(&gw.Spec)
 
 			Expect(k8sClient.Create(ctx, gw)).To(Succeed())
 			DeferCleanup(func(ctx context.Context) error {
@@ -357,6 +372,13 @@ var _ = Describe("AIGateway CRD", func() {
 					ChatCompletions: &aigatewayv1alpha1.ChatCompletionsSpec{},
 				}
 			}),
+
+		// Names the rule must not reject. A DNS label may begin with a digit,
+		// unlike the RFC 1035 name some Kubernetes resources require, and 63
+		// characters is the limit rather than one past it.
+		Entry("a leading digit", "9gw", func(*aigatewayv1alpha1.AIGatewaySpec) {}),
+		Entry("a name at the limit", strings.Repeat("a", 63),
+			func(*aigatewayv1alpha1.AIGatewaySpec) {}),
 	)
 
 	It("persists nested secret references", func(ctx context.Context) {

@@ -16,9 +16,26 @@ rules:
 - apiGroups:
   - aigateway.praxis.io
   resources:
+  - aigateways/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - aigateway.praxis.io
+  resources:
   - aigateways/status
   - tenants/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - praxis.io
+  resources:
+  - proxies
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
