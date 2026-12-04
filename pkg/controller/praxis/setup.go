@@ -22,15 +22,7 @@ func AddToScheme(scheme *runtime.Scheme) error {
 }
 
 // AddToManager registers the praxis controllers with mgr. It is the supported
-// entry point for embedding this layer in another controller's manager; the
-// reconciler types stay exported only so that tests can drive them directly.
-//
-// The Policy controller installs the field indexes both controllers rely on
-// as a side effect of its own registration, so the indexes must not be
-// installed separately.
-//
-// Correctness does not depend on how the caller configured the manager: the
-// reconcilers read live where it matters.
+// entry point for embedding this layer in a controller's manager.
 func AddToManager(mgr ctrl.Manager, _ Options) error {
 	if err := (&ProxyReconciler{
 		Client:    mgr.GetClient(),

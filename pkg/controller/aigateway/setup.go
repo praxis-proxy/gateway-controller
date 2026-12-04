@@ -18,10 +18,8 @@ func AddToScheme(scheme *runtime.Scheme) error {
 	return aigatewayv1alpha1.AddToScheme(scheme)
 }
 
-// AddToManager registers the AI Gateway controllers with mgr. This layer sits
-// on top of praxis: a manager running these must also run the praxis
-// controllers, because the AIGateway controller owns the Proxy resources they
-// reconcile.
+// AddToManager registers the AI Gateway controllers with mgr. It is the supported
+// entry point for embedding this layer in a controller's manager.
 func AddToManager(mgr ctrl.Manager, _ Options) error {
 	if err := (&AIGatewayReconciler{
 		Client: mgr.GetClient(),
