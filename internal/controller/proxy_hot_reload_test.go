@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,13 +22,13 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		change        func(*proxyv1alpha1.Proxy)
+		change        func(*praxisv1alpha1.Proxy)
 		wantRollout   bool
 		wantNewConfig bool
 	}{
 		{
 			name: "filter configuration reloads without a rollout",
-			change: func(proxy *proxyv1alpha1.Proxy) {
+			change: func(proxy *praxisv1alpha1.Proxy) {
 				proxy.Spec.FilterChains[0].Filters[0].InlineFilter.Config = &runtime.RawExtension{
 					Raw: []byte(`{"requests_per_second":25}`),
 				}
@@ -37,11 +37,11 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 		},
 		{
 			name: "filter chain readiness name collision reloads without a rollout",
-			change: func(proxy *proxyv1alpha1.Proxy) {
-				proxy.Spec.FilterChains = append(proxy.Spec.FilterChains, proxyv1alpha1.ProxyFilterChain{
+			change: func(proxy *praxisv1alpha1.Proxy) {
+				proxy.Spec.FilterChains = append(proxy.Spec.FilterChains, praxisv1alpha1.ProxyFilterChain{
 					Name: "readiness",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
-						Name: "id", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "request_id"},
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
+						Name: "id", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "request_id"},
 					}},
 				})
 			},
@@ -49,13 +49,13 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 		},
 		{
 			name: "scaling changes replicas without a rollout",
-			change: func(proxy *proxyv1alpha1.Proxy) {
+			change: func(proxy *praxisv1alpha1.Proxy) {
 				proxy.Spec.Replicas = new(int32(3))
 			},
 		},
 		{
 			name: "listener port change rolls pods",
-			change: func(proxy *proxyv1alpha1.Proxy) {
+			change: func(proxy *praxisv1alpha1.Proxy) {
 				proxy.Spec.Listeners[0].Port = 9090
 			},
 			wantRollout:   true,
@@ -63,7 +63,7 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 		},
 		{
 			name: "listener bind change rolls pods",
-			change: func(proxy *proxyv1alpha1.Proxy) {
+			change: func(proxy *praxisv1alpha1.Proxy) {
 				proxy.Spec.Listeners[0].BindAddress = new("127.0.0.1")
 			},
 			wantRollout:   true,
@@ -77,7 +77,7 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 			scheme := proxyTestScheme(t)
 			proxy := guardTestProxy()
 			cl := proxyTestClientBuilder(scheme).
-				WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+				WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 				WithObjects(proxy).Build()
 			r := &ProxyReconciler{Client: cl, Scheme: scheme}
 			key := client.ObjectKeyFromObject(proxy)
@@ -154,8 +154,8 @@ func TestBuildPodTemplate_ConfigMountReceivesUpdates(t *testing.T) {
 func TestBuildPodTemplate_ConfigAndTLSMounts(t *testing.T) {
 	t.Parallel()
 	proxy := guardTestProxy()
-	proxy.Spec.Listeners[0].TLS = &proxyv1alpha1.PraxisListenerTLS{
-		CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "gateway-tls"},
+	proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
+		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gateway-tls"},
 	}
 	container := buildPodTemplate(proxy, "revision", "").Spec.Containers[0]
 	wantArgs := []string{"--config", "/etc/praxis/config/config.yaml"}
@@ -186,16 +186,16 @@ func TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate(t *testing.T) {
 	proxy := guardTestProxy()
 	// A TLS listener mounts a Secret volume, so the check covers both
 	// volume kinds the controller builds.
-	proxy.Spec.Listeners = append(proxy.Spec.Listeners, proxyv1alpha1.PraxisListener{
+	proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
 		Name: "tls", Port: 8443, FilterChains: []string{"main"},
-		TLS: &proxyv1alpha1.PraxisListenerTLS{
-			CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "gw-tls"},
+		TLS: &praxisv1alpha1.PraxisListenerTLS{
+			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-tls"},
 		},
 	})
 
 	var deploymentUpdates atomic.Int32
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "gw-tls", Namespace: proxy.Namespace},
 			Data: map[string][]byte{

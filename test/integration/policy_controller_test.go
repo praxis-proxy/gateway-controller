@@ -10,21 +10,21 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 const policyReconcileTimeout = 5 * time.Second
 
 var _ = Describe("Policy Controller", func() {
-	var policy *proxyv1alpha1.Policy
+	var policy *praxisv1alpha1.Policy
 
 	BeforeEach(func(ctx context.Context) {
-		policy = &proxyv1alpha1.Policy{
+		policy = &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "test-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -41,7 +41,7 @@ var _ = Describe("Policy Controller", func() {
 			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
 			gom.Expect(policy.Status.EffectiveRevision).NotTo(BeEmpty())
 
-			accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			accepted := meta.FindStatusCondition(policy.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(accepted).NotTo(BeNil())
 			gom.Expect(accepted.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(accepted.Reason).To(Equal("Valid"))
@@ -57,24 +57,24 @@ var _ = Describe("Policy Controller", func() {
 			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
 		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "test-proxy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "http",
 					Port: 8080,
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "policy",
-						Ref: &proxyv1alpha1.PraxisFilterReference{
-							Group: proxyv1alpha1.PraxisGroup,
-							Kind:  proxyv1alpha1.PolicyKind,
+						Ref: &praxisv1alpha1.PraxisFilterReference{
+							Group: praxisv1alpha1.PraxisGroup,
+							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  policy.Name,
 						},
 					}},
@@ -104,22 +104,22 @@ var _ = Describe("Policy Controller", func() {
 	})
 
 	It("should not include a proxy with an inline filter in usedBy", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "inline-proxy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "http",
 					Port: 8080,
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 							Type: "rate_limit",
 						},
 					}},
@@ -136,7 +136,7 @@ var _ = Describe("Policy Controller", func() {
 		// Waiting for the manager cache first stops that reconcile from
 		// listing no proxies and the assertion passing for that reason.
 		Eventually(func(ctx context.Context) error {
-			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &proxyv1alpha1.Proxy{})
+			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &praxisv1alpha1.Proxy{})
 		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
 		// Patched rather than updated, because the controller writes
@@ -153,24 +153,24 @@ var _ = Describe("Policy Controller", func() {
 	})
 
 	It("should not include a proxy referencing a different policy in usedBy", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "other-ref-proxy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "http",
 					Port: 8080,
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "policy",
-						Ref: &proxyv1alpha1.PraxisFilterReference{
-							Group: proxyv1alpha1.PraxisGroup,
-							Kind:  proxyv1alpha1.PolicyKind,
+						Ref: &praxisv1alpha1.PraxisFilterReference{
+							Group: praxisv1alpha1.PraxisGroup,
+							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  "some-other-policy",
 						},
 					}},
@@ -186,7 +186,7 @@ var _ = Describe("Policy Controller", func() {
 		// for this one: the document change below drives the reconcile
 		// that has to see it.
 		Eventually(func(ctx context.Context) error {
-			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &proxyv1alpha1.Proxy{})
+			return mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &praxisv1alpha1.Proxy{})
 		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
 		patch := client.MergeFrom(policy.DeepCopy())
@@ -240,25 +240,25 @@ var _ = Describe("Policy Controller", func() {
 			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
 		}).WithContext(ctx).WithTimeout(policyReconcileTimeout).Should(Succeed())
 
-		createRefProxy := func(namePrefix string) *proxyv1alpha1.Proxy {
-			proxy := &proxyv1alpha1.Proxy{
+		createRefProxy := func(namePrefix string) *praxisv1alpha1.Proxy {
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					GenerateName: namePrefix,
 					Namespace:    "default",
 				},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: "ghcr.io/praxis-proxy/praxis:latest",
-					Listeners: []proxyv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.PraxisListener{{
 						Name: "http",
 						Port: 8080,
 					}},
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "chain",
-						Filters: []proxyv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.PraxisFilterEntry{{
 							Name: "policy",
-							Ref: &proxyv1alpha1.PraxisFilterReference{
-								Group: proxyv1alpha1.PraxisGroup,
-								Kind:  proxyv1alpha1.PolicyKind,
+							Ref: &praxisv1alpha1.PraxisFilterReference{
+								Group: praxisv1alpha1.PraxisGroup,
+								Kind:  praxisv1alpha1.PolicyKind,
 								Name:  policy.Name,
 							},
 						}},
@@ -288,24 +288,24 @@ var _ = Describe("Policy Controller", func() {
 	})
 
 	It("should set Accepted to False for an invalid YAML document", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "invalid-doc-proxy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "http",
 					Port: 8080,
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "policy",
-						Ref: &proxyv1alpha1.PraxisFilterReference{
-							Group: proxyv1alpha1.PraxisGroup,
-							Kind:  proxyv1alpha1.PolicyKind,
+						Ref: &praxisv1alpha1.PraxisFilterReference{
+							Group: praxisv1alpha1.PraxisGroup,
+							Kind:  praxisv1alpha1.PolicyKind,
 							Name:  policy.Name,
 						},
 					}},
@@ -325,7 +325,7 @@ var _ = Describe("Policy Controller", func() {
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), policy)).To(Succeed())
 			gom.Expect(policy.Status.ObservedGeneration).To(Equal(policy.Generation))
 
-			accepted := meta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			accepted := meta.FindStatusCondition(policy.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(accepted).NotTo(BeNil())
 			gom.Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(accepted.Reason).To(Equal("InvalidDocument"))

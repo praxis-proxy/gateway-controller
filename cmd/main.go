@@ -12,7 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	aigatewayv1alpha1 "github.com/praxis-proxy/gateway-controller/api/aigateway/v1alpha1"
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 	"github.com/praxis-proxy/gateway-controller/internal/controller"
 	"github.com/praxis-proxy/gateway-controller/internal/controller/aigateway"
 )
@@ -21,7 +21,7 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(proxyv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(praxisv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(aigatewayv1alpha1.AddToScheme(scheme))
 }
 

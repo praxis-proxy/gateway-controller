@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // filterChainsRoot is the base directory under which the Praxis data plane
@@ -139,7 +139,7 @@ type sourceProjection struct {
 // namespace applied to every reference, per the M1 same-namespace constraint.
 // It returns an error if a same-name Secret and ConfigMap would collide under
 // one chain root.
-func planProjections(chain, namespace string, refs []proxyv1alpha1.PraxisFileReference) ([]sourceProjection, error) {
+func planProjections(chain, namespace string, refs []praxisv1alpha1.PraxisFileReference) ([]sourceProjection, error) {
 	type sourceID struct {
 		name string
 	}
@@ -152,7 +152,7 @@ func planProjections(chain, namespace string, refs []proxyv1alpha1.PraxisFileRef
 
 	for _, ref := range refs {
 		var kind sourceKind
-		var sourceRef *proxyv1alpha1.PraxisFileSourceRef
+		var sourceRef *praxisv1alpha1.PraxisFileSourceRef
 		switch {
 		case ref.SecretRef != nil:
 			kind = sourceKindSecret

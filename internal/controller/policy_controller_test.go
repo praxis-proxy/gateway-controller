@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 func TestMapProxyToPolicies(t *testing.T) {
@@ -25,33 +25,33 @@ func TestMapProxyToPolicies(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		proxy    *proxyv1alpha1.Proxy
+		proxy    *praxisv1alpha1.Proxy
 		wantKeys []types.NamespacedName
 	}{
 		{
 			name: "two different policy refs produce two requests",
-			proxy: &proxyv1alpha1.Proxy{
+			proxy: &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "default"},
-				Spec: proxyv1alpha1.ProxySpec{
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{
+				Spec: praxisv1alpha1.ProxySpec{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain-a",
-							Filters: []proxyv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.PraxisFilterEntry{{
 								Name: "f1",
-								Ref: &proxyv1alpha1.PraxisFilterReference{
-									Group: proxyv1alpha1.PraxisGroup,
-									Kind:  proxyv1alpha1.PolicyKind,
+								Ref: &praxisv1alpha1.PraxisFilterReference{
+									Group: praxisv1alpha1.PraxisGroup,
+									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "policy-a",
 								},
 							}},
 						},
 						{
 							Name: "chain-b",
-							Filters: []proxyv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.PraxisFilterEntry{{
 								Name: "f2",
-								Ref: &proxyv1alpha1.PraxisFilterReference{
-									Group: proxyv1alpha1.PraxisGroup,
-									Kind:  proxyv1alpha1.PolicyKind,
+								Ref: &praxisv1alpha1.PraxisFilterReference{
+									Group: praxisv1alpha1.PraxisGroup,
+									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "policy-b",
 								},
 							}},
@@ -66,15 +66,15 @@ func TestMapProxyToPolicies(t *testing.T) {
 		},
 		{
 			name: "no policy refs returns empty slice",
-			proxy: &proxyv1alpha1.Proxy{
+			proxy: &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "default"},
-				Spec: proxyv1alpha1.ProxySpec{
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{
+				Spec: praxisv1alpha1.ProxySpec{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain",
-							Filters: []proxyv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.PraxisFilterEntry{{
 								Name: "f1",
-								InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+								InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 									Type: "rate_limit",
 								},
 							}},
@@ -86,28 +86,28 @@ func TestMapProxyToPolicies(t *testing.T) {
 		},
 		{
 			name: "duplicate policy ref across chains produces one request",
-			proxy: &proxyv1alpha1.Proxy{
+			proxy: &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "default"},
-				Spec: proxyv1alpha1.ProxySpec{
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{
+				Spec: praxisv1alpha1.ProxySpec{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{
 						{
 							Name: "chain-a",
-							Filters: []proxyv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.PraxisFilterEntry{{
 								Name: "f1",
-								Ref: &proxyv1alpha1.PraxisFilterReference{
-									Group: proxyv1alpha1.PraxisGroup,
-									Kind:  proxyv1alpha1.PolicyKind,
+								Ref: &praxisv1alpha1.PraxisFilterReference{
+									Group: praxisv1alpha1.PraxisGroup,
+									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "same-policy",
 								},
 							}},
 						},
 						{
 							Name: "chain-b",
-							Filters: []proxyv1alpha1.PraxisFilterEntry{{
+							Filters: []praxisv1alpha1.PraxisFilterEntry{{
 								Name: "f2",
-								Ref: &proxyv1alpha1.PraxisFilterReference{
-									Group: proxyv1alpha1.PraxisGroup,
-									Kind:  proxyv1alpha1.PolicyKind,
+								Ref: &praxisv1alpha1.PraxisFilterReference{
+									Group: praxisv1alpha1.PraxisGroup,
+									Kind:  praxisv1alpha1.PolicyKind,
 									Name:  "same-policy",
 								},
 							}},
@@ -151,27 +151,27 @@ func TestMapProxyToPolicies(t *testing.T) {
 func TestProxyWatchUpdateEnqueuesPolicies(t *testing.T) {
 	t.Parallel()
 
-	referencingProxy := func(generation int64, policies ...string) *proxyv1alpha1.Proxy {
-		filters := make([]proxyv1alpha1.PraxisFilterEntry, 0, len(policies))
+	referencingProxy := func(generation int64, policies ...string) *praxisv1alpha1.Proxy {
+		filters := make([]praxisv1alpha1.PraxisFilterEntry, 0, len(policies))
 		for i, name := range policies {
-			filters = append(filters, proxyv1alpha1.PraxisFilterEntry{
+			filters = append(filters, praxisv1alpha1.PraxisFilterEntry{
 				Name: fmt.Sprintf("f%d", i),
-				Ref: &proxyv1alpha1.PraxisFilterReference{
-					Group: proxyv1alpha1.PraxisGroup,
-					Kind:  proxyv1alpha1.PolicyKind,
+				Ref: &praxisv1alpha1.PraxisFilterReference{
+					Group: praxisv1alpha1.PraxisGroup,
+					Kind:  praxisv1alpha1.PolicyKind,
 					Name:  name,
 				},
 			})
 		}
-		return &proxyv1alpha1.Proxy{
+		return &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "gw", Generation: generation},
-			Spec: proxyv1alpha1.ProxySpec{
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{Name: "chain", Filters: filters}},
+			Spec: praxisv1alpha1.ProxySpec{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{Name: "chain", Filters: filters}},
 			},
 		}
 	}
 
-	withStatus := func(proxy *proxyv1alpha1.Proxy, replicas int32) *proxyv1alpha1.Proxy {
+	withStatus := func(proxy *praxisv1alpha1.Proxy, replicas int32) *praxisv1alpha1.Proxy {
 		proxy = proxy.DeepCopy()
 		proxy.Status.ServingReplicas = replicas
 		return proxy
@@ -179,8 +179,8 @@ func TestProxyWatchUpdateEnqueuesPolicies(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		oldProxy *proxyv1alpha1.Proxy
-		newProxy *proxyv1alpha1.Proxy
+		oldProxy *praxisv1alpha1.Proxy
+		newProxy *praxisv1alpha1.Proxy
 		wantKeys []types.NamespacedName
 	}{
 		{

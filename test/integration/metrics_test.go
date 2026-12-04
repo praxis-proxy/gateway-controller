@@ -21,7 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // scrapeMetrics fetches the suite manager's /metrics body.
@@ -57,8 +57,8 @@ var _ = Describe("Metrics endpoint", func() {
 		// least one; the referenced secret is never created, so the
 		// proxy polls until this spec's cleanup deletes it.
 		pending := validProxy("metrics-unresolved")
-		pending.Spec.Listeners[0].TLS = &proxyv1alpha1.PraxisListenerTLS{
-			CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "metrics-missing-cert"},
+		pending.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
+			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "metrics-missing-cert"},
 		}
 		createProxy(ctx, pending)
 
@@ -67,12 +67,12 @@ var _ = Describe("Metrics endpoint", func() {
 		createProxy(ctx, healthy)
 
 		// A valid policy drives the policy controller's outcome.
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "metrics-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{Document: "engine_settings:\n  log_level: info\n"},
+			Spec: praxisv1alpha1.PolicySpec{Document: "engine_settings:\n  log_level: info\n"},
 		}
 		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
 		DeferCleanup(func(ctx context.Context) error {
@@ -84,9 +84,9 @@ var _ = Describe("Metrics endpoint", func() {
 		// them, so the series alone cannot prove these reconciles ran.
 		// The conditions are per-object, and each implies the reconcile
 		// reached the point where its outcome is recorded.
-		condition := func(proxy *proxyv1alpha1.Proxy, conditionType string) func() string {
+		condition := func(proxy *praxisv1alpha1.Proxy, conditionType string) func() string {
 			return func() string {
-				got := &proxyv1alpha1.Proxy{}
+				got := &praxisv1alpha1.Proxy{}
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 				cond := meta.FindStatusCondition(got.Status.Conditions, conditionType)
 				if cond == nil {
@@ -95,14 +95,14 @@ var _ = Describe("Metrics endpoint", func() {
 				return string(cond.Status) + "/" + cond.Reason
 			}
 		}
-		Eventually(condition(pending, proxyv1alpha1.ConditionTypeResolvedRefs), proxyReconcileTimeout).
+		Eventually(condition(pending, praxisv1alpha1.ConditionTypeResolvedRefs), proxyReconcileTimeout).
 			Should(Equal("False/UnresolvedRefs"))
-		Eventually(condition(healthy, proxyv1alpha1.ConditionTypeProgrammed), proxyReconcileTimeout).
+		Eventually(condition(healthy, praxisv1alpha1.ConditionTypeProgrammed), proxyReconcileTimeout).
 			Should(Equal("True/ConfigPublished"))
 		Eventually(func() string {
-			got := &proxyv1alpha1.Policy{}
+			got := &praxisv1alpha1.Policy{}
 			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			if cond == nil {
 				return ""
 			}

@@ -3,7 +3,7 @@ package controller
 import (
 	"testing"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 func TestParseFileURI(t *testing.T) {
@@ -256,14 +256,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("two refs to one secret union keys", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []proxyv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.PraxisFileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
 			},
 			{
 				Name:      "ref-b",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyB},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyB},
 			},
 		}
 
@@ -289,14 +289,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("keyed plus whole-source ref yields whole source", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []proxyv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.PraxisFileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds", Key: &keyA},
 			},
 			{
 				Name:      "ref-whole",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "creds"},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "creds"},
 			},
 		}
 
@@ -319,14 +319,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("same-name secret and configmap collide", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []proxyv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.PraxisFileReference{
 			{
 				Name:      "ref-secret",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
 			},
 			{
 				Name:         "ref-configmap",
-				ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
+				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "shared-name"},
 			},
 		}
 
@@ -339,14 +339,14 @@ func TestPlanProjections(t *testing.T) {
 	t.Run("distinct sources produce distinct projections", func(t *testing.T) {
 		t.Parallel()
 
-		refs := []proxyv1alpha1.PraxisFileReference{
+		refs := []praxisv1alpha1.PraxisFileReference{
 			{
 				Name:      "ref-a",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "secret-a"},
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "secret-a"},
 			},
 			{
 				Name:         "ref-b",
-				ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "configmap-b"},
+				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "configmap-b"},
 			},
 		}
 

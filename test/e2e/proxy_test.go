@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 const (
@@ -62,16 +62,16 @@ var _ = Describe("Proxy runtime", func() {
 				return client.IgnoreNotFound(k8sClient.Delete(ctx, namespace))
 			})
 
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Name: "runtime", Namespace: namespace.Name},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []proxyv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.PraxisListener{{
 						Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 					}},
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []proxyv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.PraxisFilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},
@@ -103,7 +103,7 @@ var _ = Describe("Proxy runtime", func() {
 			}).WithContext(ctx).WithTimeout(proxyStartupTimeout).WithPolling(proxyPollInterval).Should(Succeed())
 
 			By("updating only the filter response")
-			updateProxy(ctx, key, func(spec *proxyv1alpha1.ProxySpec) {
+			updateProxy(ctx, key, func(spec *praxisv1alpha1.ProxySpec) {
 				spec.FilterChains[0].Filters[0].InlineFilter = staticResponse("v2")
 			})
 
@@ -149,7 +149,7 @@ var _ = Describe("Proxy runtime", func() {
 			}).WithContext(ctx).WithTimeout(proxyReloadTimeout).WithPolling(proxyPollInterval).Should(Succeed())
 
 			By("changing the listener port and waiting for replacement pods serving the new Service port")
-			updateProxy(ctx, key, func(spec *proxyv1alpha1.ProxySpec) {
+			updateProxy(ctx, key, func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Port = proxyUpdatedPort
 			})
 			Eventually(func(gom Gomega, ctx context.Context) {
@@ -192,20 +192,20 @@ var _ = Describe("Proxy runtime", func() {
 		// the interface reachable on both cluster families: the API
 		// server's pod proxy dials the pod's primary-family IP.
 		allowPublic := true
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{Name: "admin-public", Namespace: namespace.Name},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: image, Replicas: new(int32(1)),
-				Admin: &proxyv1alpha1.PraxisAdmin{
+				Admin: &praxisv1alpha1.PraxisAdmin{
 					Address: "[::]:" + strconv.Itoa(adminAPIPort),
 				},
-				InsecureOptions: &proxyv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic},
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				InsecureOptions: &praxisv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic},
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "response", InlineFilter: staticResponse("v1"),
 					}},
 				}},
@@ -261,19 +261,19 @@ var _ = Describe("Proxy runtime", func() {
 		// Deployment would mount the missing Secret volume and never
 		// start. The report saying "not found" also proves the manager
 		// may read Secrets, so the RBAC for the reference check works.
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{Name: "tls-unresolved", Namespace: namespace.Name},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: image, Replicas: new(int32(1)),
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name: "https", Port: proxyInitialPort, FilterChains: []string{"main"},
-					TLS: &proxyv1alpha1.PraxisListenerTLS{
-						CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "tls-unresolved-cert"},
+					TLS: &praxisv1alpha1.PraxisListenerTLS{
+						CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "tls-unresolved-cert"},
 					},
 				}},
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "response", InlineFilter: staticResponse("v1"),
 					}},
 				}},
@@ -284,9 +284,9 @@ var _ = Describe("Proxy runtime", func() {
 
 		By("reporting the unresolved reference without publishing")
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, key, got)).To(Succeed())
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(resolved.Reason).To(Equal("UnresolvedRefs"))
@@ -310,12 +310,12 @@ var _ = Describe("Proxy runtime", func() {
 		// enough for the reference check — runtime readiness is not
 		// this spec's concern.
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, key, got)).To(Succeed())
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionTrue))
-			programmed := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			programmed := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(programmed).NotTo(BeNil())
 			gom.Expect(programmed.Status).To(Equal(metav1.ConditionTrue))
 		}).WithContext(ctx).WithTimeout(proxyStartupTimeout).WithPolling(proxyPollInterval).Should(Succeed())
@@ -323,16 +323,16 @@ var _ = Describe("Proxy runtime", func() {
 	})
 })
 
-func staticResponse(body string) *proxyv1alpha1.PraxisInlineFilter {
+func staticResponse(body string) *praxisv1alpha1.PraxisInlineFilter {
 	config, err := json.Marshal(map[string]any{"status": 200, "body": body})
 	Expect(err).NotTo(HaveOccurred())
-	return &proxyv1alpha1.PraxisInlineFilter{Type: "static_response", Config: &runtime.RawExtension{Raw: config}}
+	return &praxisv1alpha1.PraxisInlineFilter{Type: "static_response", Config: &runtime.RawExtension{Raw: config}}
 }
 
-func updateProxy(ctx context.Context, key client.ObjectKey, mutate func(*proxyv1alpha1.ProxySpec)) {
+func updateProxy(ctx context.Context, key client.ObjectKey, mutate func(*praxisv1alpha1.ProxySpec)) {
 	GinkgoHelper()
 	Eventually(func(ctx context.Context) error {
-		proxy := &proxyv1alpha1.Proxy{}
+		proxy := &praxisv1alpha1.Proxy{}
 		if err := k8sClient.Get(ctx, key, proxy); err != nil {
 			return err
 		}
@@ -343,9 +343,9 @@ func updateProxy(ctx context.Context, key client.ObjectKey, mutate func(*proxyv1
 
 func expectRuntimeReady(gom Gomega, ctx context.Context, key client.ObjectKey) {
 	GinkgoHelper()
-	proxy := &proxyv1alpha1.Proxy{}
+	proxy := &praxisv1alpha1.Proxy{}
 	gom.Expect(k8sClient.Get(ctx, key, proxy)).To(Succeed())
-	ready := meta.FindStatusCondition(proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady)
+	ready := meta.FindStatusCondition(proxy.Status.Conditions, praxisv1alpha1.ConditionTypeReady)
 	gom.Expect(ready).NotTo(BeNil())
 	gom.Expect(ready.Status).To(Equal(metav1.ConditionTrue))
 	gom.Expect(ready.ObservedGeneration).To(Equal(proxy.Generation))
@@ -411,7 +411,7 @@ func dumpProxyDiagnostics(ctx context.Context, namespace string) {
 	diagnosticCtx, cancel := context.WithTimeout(ctx, proxyRequestTimeout)
 	defer cancel()
 
-	proxies := &proxyv1alpha1.ProxyList{}
+	proxies := &praxisv1alpha1.ProxyList{}
 	if err := k8sClient.List(diagnosticCtx, proxies, client.InNamespace(namespace)); err != nil {
 		GinkgoWriter.Printf("Proxy diagnostics: list proxies: %v\n", err)
 	} else {

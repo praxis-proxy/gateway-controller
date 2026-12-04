@@ -19,7 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 const proxyTLSPort = int32(18443)
@@ -62,19 +62,19 @@ var _ = Describe("TLS-enabled Proxy", func() {
 			}
 			Expect(k8sClient.Create(ctx, certSecret)).To(Succeed())
 
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Name: "tls-gateway", Namespace: namespace.Name},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []proxyv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.PraxisListener{{
 						Name: "https", Port: proxyTLSPort, FilterChains: []string{"main"},
-						TLS: &proxyv1alpha1.PraxisListenerTLS{
-							CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: certSecret.Name},
+						TLS: &praxisv1alpha1.PraxisListenerTLS{
+							CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: certSecret.Name},
 						},
 					}},
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []proxyv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.PraxisFilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},

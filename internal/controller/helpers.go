@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 func computeRevision(data ...any) (string, error) {
@@ -37,11 +37,11 @@ func setCondition(conditions *[]metav1.Condition, condType string, status metav1
 	})
 }
 
-func isPolicyRef(ref *proxyv1alpha1.PraxisFilterReference) bool {
-	return ref != nil && ref.Group == proxyv1alpha1.PraxisGroup && ref.Kind == proxyv1alpha1.PolicyKind
+func isPolicyRef(ref *praxisv1alpha1.PraxisFilterReference) bool {
+	return ref != nil && ref.Group == praxisv1alpha1.PraxisGroup && ref.Kind == praxisv1alpha1.PolicyKind
 }
 
-func refNamespace(ref *proxyv1alpha1.PraxisFilterReference, defaultNS string) string {
+func refNamespace(ref *praxisv1alpha1.PraxisFilterReference, defaultNS string) string {
 	if ref.Namespace != "" {
 		return ref.Namespace
 	}
@@ -52,7 +52,7 @@ func refNamespace(ref *proxyv1alpha1.PraxisFilterReference, defaultNS string) st
 // policies the proxy spec references, in spec order. Namespace
 // defaults to the proxy's own, matching how rendering resolves the
 // same references.
-func referencedPolicyKeys(proxy *proxyv1alpha1.Proxy) []types.NamespacedName {
+func referencedPolicyKeys(proxy *praxisv1alpha1.Proxy) []types.NamespacedName {
 	seen := make(map[types.NamespacedName]bool)
 	var keys []types.NamespacedName
 	for _, chain := range proxy.Spec.FilterChains {

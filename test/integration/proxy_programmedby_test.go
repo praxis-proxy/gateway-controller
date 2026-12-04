@@ -11,20 +11,20 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // proxyReferencingPolicy returns a valid proxy whose only filter
 // references the named policy in the proxy's own namespace.
-func proxyReferencingPolicy(name, policyName string) *proxyv1alpha1.Proxy {
+func proxyReferencingPolicy(name, policyName string) *praxisv1alpha1.Proxy {
 	proxy := validProxy(name)
-	proxy.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{
 		policyRefEntry(policyName),
 	}
 	return proxy
 }
 
-func createPolicy(ctx context.Context, policy *proxyv1alpha1.Policy) {
+func createPolicy(ctx context.Context, policy *praxisv1alpha1.Policy) {
 	Expect(k8sClient.Create(ctx, policy)).To(Succeed())
 	DeferCleanup(func(ctx context.Context) error {
 		return client.IgnoreNotFound(k8sClient.Delete(ctx, policy))
@@ -33,35 +33,35 @@ func createPolicy(ctx context.Context, policy *proxyv1alpha1.Policy) {
 
 // getProgrammedByPolicy reads the policy through the API client and
 // returns it with its ProgrammedBy list and Programmed condition.
-func getProgrammedByPolicy(ctx context.Context, policy *proxyv1alpha1.Policy) (
-	*proxyv1alpha1.Policy, []string, *metav1.Condition,
+func getProgrammedByPolicy(ctx context.Context, policy *praxisv1alpha1.Policy) (
+	*praxisv1alpha1.Policy, []string, *metav1.Condition,
 ) {
-	got := &proxyv1alpha1.Policy{}
+	got := &praxisv1alpha1.Policy{}
 	Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), got)).To(Succeed())
-	condition := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	condition := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	return got, got.Status.ProgrammedBy, condition
 }
 
 // dropPolicyReference rewrites the proxy's only filter to an inline
 // filter, dropping its policy reference.
-func dropPolicyReference(ctx context.Context, proxy *proxyv1alpha1.Proxy) {
-	got := &proxyv1alpha1.Proxy{}
+func dropPolicyReference(ctx context.Context, proxy *praxisv1alpha1.Proxy) {
+	got := &praxisv1alpha1.Proxy{}
 	Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-	got.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{{
+	got.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
 		Name:         "rl",
-		InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+		InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
 	}}
 	Expect(k8sClient.Update(ctx, got)).To(Succeed())
 }
 
 var _ = Describe("Proxy ProgrammedBy tracking", func() {
 	It("should record the proxy on referenced policies", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "tracked-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -81,12 +81,12 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 	})
 
 	It("should remove the proxy when its reference is dropped and report NotRendered", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "dereferenced-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -112,12 +112,12 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 	})
 
 	It("should keep Programmed true while another proxy still references the policy", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "shared-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -150,12 +150,12 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 	})
 
 	It("should clean up a tracking entry that appears after the proxy reconciled", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "delayed-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -176,7 +176,7 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
-		got := &proxyv1alpha1.Policy{}
+		got := &praxisv1alpha1.Policy{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), got)).To(Succeed())
 		patch := client.MergeFrom(got.DeepCopy())
 		got.Status.ProgrammedBy = []string{proxy.Namespace + "/" + proxy.Name}
@@ -192,12 +192,12 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 	})
 
 	It("should re-render a policy that is deleted and recreated", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "recreated-policy-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
@@ -225,12 +225,12 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 		// mapping it, the proxy keeps the deleted incarnation rendered
 		// and never records itself on the replacement.
 		Expect(k8sClient.Delete(ctx, policy)).To(Succeed())
-		recreated := &proxyv1alpha1.Policy{
+		recreated := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      policy.Name,
 				Namespace: policy.Namespace,
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: debug\n",
 			},
 		}
@@ -253,23 +253,23 @@ var _ = Describe("Proxy ProgrammedBy tracking", func() {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, ns))
 		})
 
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "crossns-policy-",
 				Namespace:    ns.Name,
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
 			},
 		}
 		createPolicy(ctx, policy)
 
 		proxy := validProxy("crossns")
-		proxy.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{{
+		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
 			Name: "policy",
-			Ref: &proxyv1alpha1.PraxisFilterReference{
-				Group:     proxyv1alpha1.PraxisGroup,
-				Kind:      proxyv1alpha1.PolicyKind,
+			Ref: &praxisv1alpha1.PraxisFilterReference{
+				Group:     praxisv1alpha1.PraxisGroup,
+				Kind:      praxisv1alpha1.PolicyKind,
 				Name:      policy.Name,
 				Namespace: ns.Name,
 			},

@@ -91,7 +91,7 @@ cross-namespace.
 
 ### PR 1a — API types, CEL validation, CRD generation
 
-- **Files:** `api/proxy/v1alpha1/filterchain_types.go` (add `Files` to `PraxisInlineFilter`), `api/proxy/v1alpha1/policy_types.go` (add `Files` to `PolicySpec`), new shared `PraxisFileReference` + source-key types in `common_types.go`; regenerate `zz_generated.deepcopy.go` + `config/crd/bases` + RBAC.
+- **Files:** `api/praxis/v1alpha1/filterchain_types.go` (add `Files` to `PraxisInlineFilter`), `api/praxis/v1alpha1/policy_types.go` (add `Files` to `PolicySpec`), new shared `PraxisFileReference` + source-key types in `common_types.go`; regenerate `zz_generated.deepcopy.go` + `config/crd/bases` + RBAC.
 - **Scope:** `PraxisFileReference{Name, SecretRef, ConfigMapRef}`, source `{Name, Key *string}`. CEL: exactly one of `secretRef`/`configMapRef`; `name` DNS-1123 label; `name` unique within a `files` list. Field docs for `kubectl explain`.
 - **Acceptance:** envtest schema/CEL tests — reject both/neither source, duplicate names, non-label names; accept valid with and without `key`. `make verify` clean.
 - **Deps:** none. **Boundary:** no controller behaviour yet.

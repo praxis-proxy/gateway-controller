@@ -14,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -103,7 +103,7 @@ func podIPBind(bindAddress *string, primary corev1.IPFamily) bool {
 // reach through the pod IP, or nil when none can: only wildcard binds
 // answer the kubelet's dial on the pod network's primary family (see
 // podIPBind).
-func podIPListener(spec *proxyv1alpha1.ProxySpec, primary corev1.IPFamily) *proxyv1alpha1.PraxisListener {
+func podIPListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) *praxisv1alpha1.PraxisListener {
 	for i := range spec.Listeners {
 		if podIPBind(spec.Listeners[i].BindAddress, primary) {
 			return &spec.Listeners[i]
@@ -115,7 +115,7 @@ func podIPListener(spec *proxyv1alpha1.ProxySpec, primary corev1.IPFamily) *prox
 // readinessListenerName returns the name of the controller-rendered
 // readiness listener, avoiding the spec listener names so the rendered
 // config keeps unique listener names.
-func readinessListenerName(spec *proxyv1alpha1.ProxySpec) string {
+func readinessListenerName(spec *praxisv1alpha1.ProxySpec) string {
 	taken := make(map[string]bool, len(spec.Listeners))
 	for _, listener := range spec.Listeners {
 		taken[listener.Name] = true
@@ -126,7 +126,7 @@ func readinessListenerName(spec *proxyv1alpha1.ProxySpec) string {
 // readinessChainName returns the name of the readiness listener's
 // health-only filter chain, avoiding the spec chain names so the chain
 // reference resolves to the controller-rendered chain alone.
-func readinessChainName(spec *proxyv1alpha1.ProxySpec) string {
+func readinessChainName(spec *praxisv1alpha1.ProxySpec) string {
 	taken := make(map[string]bool, len(spec.FilterChains))
 	for _, chain := range spec.FilterChains {
 		taken[chain.Name] = true
@@ -147,7 +147,7 @@ func uniqueName(base string, taken map[string]bool) string {
 // readinessPort returns the port of the controller-rendered readiness
 // listener: the default readiness port, or the next free port when a spec
 // listener or the admin interface already binds it.
-func readinessPort(spec *proxyv1alpha1.ProxySpec) int32 {
+func readinessPort(spec *praxisv1alpha1.ProxySpec) int32 {
 	used := make(map[int32]bool, len(spec.Listeners))
 	for _, listener := range spec.Listeners {
 		used[listener.Port] = true
@@ -177,7 +177,7 @@ func readinessPort(spec *proxyv1alpha1.ProxySpec) int32 {
 // single entry of the certificates list. Verified against that
 // release with a live, CA-verified TLS request through a listener
 // configured with this form.
-func renderListenerTLS(listener *proxyv1alpha1.PraxisListener) *nativeTLS {
+func renderListenerTLS(listener *praxisv1alpha1.PraxisListener) *nativeTLS {
 	if listener.TLS == nil {
 		return nil
 	}
@@ -201,7 +201,7 @@ func renderListenerTLS(listener *proxyv1alpha1.PraxisListener) *nativeTLS {
 // documents for health checks: it answers with a fixed response without
 // contacting any upstream, so no application traffic can be routed
 // through it.
-func readinessFilterChain(spec *proxyv1alpha1.ProxySpec) nativeChain {
+func readinessFilterChain(spec *praxisv1alpha1.ProxySpec) nativeChain {
 	return nativeChain{
 		Name: readinessChainName(spec),
 		Filters: []map[string]any{{
@@ -233,7 +233,7 @@ func readinessWildcard(primary corev1.IPFamily) string {
 // listener — so a TLS-enabled proxy keeps no plaintext port. A TCP probe
 // still succeeds against a TLS listener, which accepts the connection
 // before any handshake.
-func renderReadinessListener(spec *proxyv1alpha1.ProxySpec, primary corev1.IPFamily) nativeListener {
+func renderReadinessListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) nativeListener {
 	var listenerTLS *nativeTLS
 	if len(spec.Listeners) > 0 {
 		listenerTLS = renderListenerTLS(&spec.Listeners[0])
@@ -325,7 +325,7 @@ type renderedPolicy struct {
 	UID types.UID
 }
 
-func renderProxyConfig(ctx context.Context, reader client.Reader, spec *proxyv1alpha1.ProxySpec, namespace string, primary corev1.IPFamily) (*renderedConfig, error) {
+func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1alpha1.ProxySpec, namespace string, primary corev1.IPFamily) (*renderedConfig, error) {
 	cfg := nativeConfig{}
 	rendered := &renderedConfig{
 		PolicyDocuments:  map[string]string{},
@@ -423,7 +423,7 @@ var reservedFilterConfigKeys = []string{
 
 // rejectReservedFilterConfigKeys returns an error naming every
 // controller-owned key the inline filter configuration sets.
-func rejectReservedFilterConfigKeys(entry *proxyv1alpha1.PraxisFilterEntry, config map[string]any) error {
+func rejectReservedFilterConfigKeys(entry *praxisv1alpha1.PraxisFilterEntry, config map[string]any) error {
 	var reserved []string
 	for _, key := range reservedFilterConfigKeys {
 		if _, ok := config[key]; ok {
@@ -437,7 +437,7 @@ func rejectReservedFilterConfigKeys(entry *proxyv1alpha1.PraxisFilterEntry, conf
 		entry.Name, strings.Join(reserved, ", "))
 }
 
-func renderFilterEntry(ctx context.Context, reader client.Reader, entry *proxyv1alpha1.PraxisFilterEntry, namespace string, rendered *renderedConfig) (map[string]any, error) {
+func renderFilterEntry(ctx context.Context, reader client.Reader, entry *praxisv1alpha1.PraxisFilterEntry, namespace string, rendered *renderedConfig) (map[string]any, error) {
 	filter := map[string]any{"name": entry.Name}
 
 	switch {
@@ -485,9 +485,9 @@ func renderFilterEntry(ctx context.Context, reader client.Reader, entry *proxyv1
 
 // resolvePolicy fetches the Policy a filter entry references. The
 // reference's namespace defaults to the proxy's own namespace.
-func resolvePolicy(ctx context.Context, reader client.Reader, ref *proxyv1alpha1.PraxisFilterReference, namespace string) (*proxyv1alpha1.Policy, error) {
+func resolvePolicy(ctx context.Context, reader client.Reader, ref *praxisv1alpha1.PraxisFilterReference, namespace string) (*praxisv1alpha1.Policy, error) {
 	policyNS := refNamespace(ref, namespace)
-	policy := &proxyv1alpha1.Policy{}
+	policy := &praxisv1alpha1.Policy{}
 	if err := reader.Get(ctx, types.NamespacedName{Namespace: policyNS, Name: ref.Name}, policy); err != nil {
 		return nil, fmt.Errorf("resolve policy %s/%s: %w", policyNS, ref.Name, err)
 	}
@@ -505,7 +505,7 @@ func policyConfigPath(namespace, name string) string {
 // typed fields sit directly under the filter entry alongside the
 // structural keys (name, config_path), so each set field is copied under
 // its native name and unset fields are omitted.
-func applyPolicyFilterConfig(filter map[string]any, config *proxyv1alpha1.PolicyFilterConfig) {
+func applyPolicyFilterConfig(filter map[string]any, config *praxisv1alpha1.PolicyFilterConfig) {
 	if config == nil {
 		return
 	}
@@ -564,7 +564,7 @@ func applyPolicyFilterConfig(filter map[string]any, config *proxyv1alpha1.Policy
 	}
 }
 
-func renderRequestConditions(conds []proxyv1alpha1.PraxisRequestCondition) []map[string]any {
+func renderRequestConditions(conds []praxisv1alpha1.PraxisRequestCondition) []map[string]any {
 	if len(conds) == 0 {
 		return nil
 	}
@@ -582,7 +582,7 @@ func renderRequestConditions(conds []proxyv1alpha1.PraxisRequestCondition) []map
 	return out
 }
 
-func renderRequestMatch(match *proxyv1alpha1.PraxisRequestMatch) map[string]any {
+func renderRequestMatch(match *praxisv1alpha1.PraxisRequestMatch) map[string]any {
 	out := map[string]any{}
 	if match.GRPC != nil {
 		out["grpc"] = *match.GRPC
@@ -611,7 +611,7 @@ func renderRequestMatch(match *proxyv1alpha1.PraxisRequestMatch) map[string]any 
 	return out
 }
 
-func renderUpstreamMatch(match *proxyv1alpha1.PraxisSelectedUpstreamMatch) map[string]any {
+func renderUpstreamMatch(match *praxisv1alpha1.PraxisSelectedUpstreamMatch) map[string]any {
 	out := map[string]any{}
 	if match.ApplicationProtocol != nil {
 		out["application_protocol"] = *match.ApplicationProtocol
@@ -622,7 +622,7 @@ func renderUpstreamMatch(match *proxyv1alpha1.PraxisSelectedUpstreamMatch) map[s
 	return out
 }
 
-func renderResponseConditions(conds []proxyv1alpha1.PraxisResponseCondition) []map[string]any {
+func renderResponseConditions(conds []praxisv1alpha1.PraxisResponseCondition) []map[string]any {
 	if len(conds) == 0 {
 		return nil
 	}
@@ -640,7 +640,7 @@ func renderResponseConditions(conds []proxyv1alpha1.PraxisResponseCondition) []m
 	return out
 }
 
-func renderResponseMatch(match *proxyv1alpha1.PraxisResponseMatch) map[string]any {
+func renderResponseMatch(match *praxisv1alpha1.PraxisResponseMatch) map[string]any {
 	out := map[string]any{}
 	if len(match.Status) > 0 {
 		out["status"] = match.Status
@@ -657,6 +657,6 @@ func renderResponseMatch(match *proxyv1alpha1.PraxisResponseMatch) map[string]an
 // computeStartupRevision hashes the settings that require a Praxis restart.
 // Filter contents reload from the live ConfigMap; scaling and Service settings
 // do not affect the running process configuration.
-func computeStartupRevision(spec *proxyv1alpha1.ProxySpec) (string, error) {
+func computeStartupRevision(spec *praxisv1alpha1.ProxySpec) (string, error) {
 	return computeRevision(spec.Listeners, spec.Admin, spec.InsecureOptions, spec.Image, spec.SecretEnv)
 }

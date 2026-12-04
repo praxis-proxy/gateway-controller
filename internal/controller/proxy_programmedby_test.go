@@ -20,21 +20,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // programmedByTestPolicy returns a policy fixture named policy-a.
 // generation lets tests simulate a policy whose spec advanced after
 // the proxy last rendered it.
-func programmedByTestPolicy(namespace string, generation int64, programmedBy ...string) *proxyv1alpha1.Policy {
-	return &proxyv1alpha1.Policy{
+func programmedByTestPolicy(namespace string, generation int64, programmedBy ...string) *praxisv1alpha1.Policy {
+	return &praxisv1alpha1.Policy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "policy-a",
 			Namespace:  namespace,
 			Generation: generation,
 			UID:        "policy-a-uid",
 		},
-		Status: proxyv1alpha1.PraxisDefinitionStatus{
+		Status: praxisv1alpha1.PraxisDefinitionStatus{
 			ProgrammedBy: programmedBy,
 		},
 	}
@@ -42,16 +42,16 @@ func programmedByTestPolicy(namespace string, generation int64, programmedBy ...
 
 // programmedByTestProxy returns a proxy fixture named gw referencing
 // the given policies by name in the proxy's own namespace.
-func programmedByTestProxy(policyNames ...string) *proxyv1alpha1.Proxy {
+func programmedByTestProxy(policyNames ...string) *praxisv1alpha1.Proxy {
 	proxy := guardTestProxy()
 	proxy.Name = "gw"
-	filters := make([]proxyv1alpha1.PraxisFilterEntry, 0, len(policyNames))
+	filters := make([]praxisv1alpha1.PraxisFilterEntry, 0, len(policyNames))
 	for _, policyName := range policyNames {
-		filters = append(filters, proxyv1alpha1.PraxisFilterEntry{
+		filters = append(filters, praxisv1alpha1.PraxisFilterEntry{
 			Name: "policy-" + policyName,
-			Ref: &proxyv1alpha1.PraxisFilterReference{
-				Group: proxyv1alpha1.PraxisGroup,
-				Kind:  proxyv1alpha1.PolicyKind,
+			Ref: &praxisv1alpha1.PraxisFilterReference{
+				Group: praxisv1alpha1.PraxisGroup,
+				Kind:  praxisv1alpha1.PolicyKind,
 				Name:  policyName,
 			},
 		})
@@ -62,7 +62,7 @@ func programmedByTestProxy(policyNames ...string) *proxyv1alpha1.Proxy {
 
 // renderedFor builds the render-state map for the policies a test's
 // render consumed, taking each policy's generation and UID.
-func renderedFor(policies ...*proxyv1alpha1.Policy) map[types.NamespacedName]renderedPolicy {
+func renderedFor(policies ...*praxisv1alpha1.Policy) map[types.NamespacedName]renderedPolicy {
 	states := make(map[types.NamespacedName]renderedPolicy, len(policies))
 	for _, policy := range policies {
 		states[client.ObjectKeyFromObject(policy)] = renderedPolicy{
@@ -82,9 +82,9 @@ func programmedByTestReconciler(t *testing.T, objects ...client.Object) (*ProxyR
 	return &ProxyReconciler{Client: cl, Scheme: scheme}, cl
 }
 
-func getProgrammedByTestPolicy(t *testing.T, ctx context.Context, cl client.Client, key types.NamespacedName) *proxyv1alpha1.Policy {
+func getProgrammedByTestPolicy(t *testing.T, ctx context.Context, cl client.Client, key types.NamespacedName) *praxisv1alpha1.Policy {
 	t.Helper()
-	policy := &proxyv1alpha1.Policy{}
+	policy := &praxisv1alpha1.Policy{}
 	if err := cl.Get(ctx, key, policy); err != nil {
 		t.Fatalf("get policy %s: %v", key, err)
 	}
@@ -107,7 +107,7 @@ func TestReconcilePolicyProgrammedByAddsProxyToReferencedPolicy(t *testing.T) {
 	if want := []string{"default/gw"}; !reflect.DeepEqual(got.Status.ProgrammedBy, want) {
 		t.Errorf("programmedBy = %v, want %v", got.Status.ProgrammedBy, want)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "Rendered" {
 		t.Errorf("programmed condition = %+v, want True/Rendered", cond)
 	}
@@ -122,7 +122,7 @@ func TestReconcilePolicyProgrammedByIsIdempotentWhenAlreadyTracked(t *testing.T)
 
 	policy := programmedByTestPolicy("default", 3, "default/gw")
 	policy.Status.Conditions = []metav1.Condition{{
-		Type:               proxyv1alpha1.ConditionTypeProgrammed,
+		Type:               praxisv1alpha1.ConditionTypeProgrammed,
 		Status:             metav1.ConditionTrue,
 		Reason:             "Rendered",
 		ObservedGeneration: 3,
@@ -154,7 +154,7 @@ func TestReconcilePolicyProgrammedByRefreshesConditionOnPolicyGenerationChange(t
 	// has since advanced to generation 2 and the proxy re-rendered.
 	policy := programmedByTestPolicy("default", 2, "default/gw")
 	policy.Status.Conditions = []metav1.Condition{{
-		Type:               proxyv1alpha1.ConditionTypeProgrammed,
+		Type:               praxisv1alpha1.ConditionTypeProgrammed,
 		Status:             metav1.ConditionTrue,
 		Reason:             "Rendered",
 		ObservedGeneration: 1,
@@ -167,7 +167,7 @@ func TestReconcilePolicyProgrammedByRefreshesConditionOnPolicyGenerationChange(t
 	}
 
 	got := getProgrammedByTestPolicy(t, ctx, cl, types.NamespacedName{Namespace: "default", Name: "policy-a"})
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Errorf("programmed condition = %+v, want True", cond)
 	}
@@ -193,7 +193,7 @@ func TestReconcilePolicyProgrammedByRemovesDereferencedProxy(t *testing.T) {
 	if len(got.Status.ProgrammedBy) != 0 {
 		t.Errorf("programmedBy = %v, want empty", got.Status.ProgrammedBy)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "NotRendered" {
 		t.Errorf("programmed condition = %+v, want False/NotRendered", cond)
 	}
@@ -205,7 +205,7 @@ func TestReconcilePolicyProgrammedByKeepsConditionWhileAnotherProxyTracks(t *tes
 
 	policy := programmedByTestPolicy("default", 1, "default/gw", "default/other")
 	policy.Status.Conditions = []metav1.Condition{{
-		Type:               proxyv1alpha1.ConditionTypeProgrammed,
+		Type:               praxisv1alpha1.ConditionTypeProgrammed,
 		Status:             metav1.ConditionTrue,
 		Reason:             "Rendered",
 		ObservedGeneration: 1,
@@ -221,7 +221,7 @@ func TestReconcilePolicyProgrammedByKeepsConditionWhileAnotherProxyTracks(t *tes
 	if want := []string{"default/other"}; !reflect.DeepEqual(got.Status.ProgrammedBy, want) {
 		t.Errorf("programmedBy = %v, want %v", got.Status.ProgrammedBy, want)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "Rendered" {
 		t.Errorf("programmed condition = %+v, want True/Rendered", cond)
 	}
@@ -320,7 +320,7 @@ func TestReconcilePolicyProgrammedByReportsTheRenderedGeneration(t *testing.T) {
 	}
 
 	got := getProgrammedByTestPolicy(t, ctx, cl, types.NamespacedName{Namespace: "default", Name: "policy-a"})
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "Rendered" {
 		t.Errorf("programmed condition = %+v, want True/Rendered", cond)
 	}
@@ -397,17 +397,17 @@ func TestReconcilePolicyProgrammedByContinuesRemainingBookkeeping(t *testing.T) 
 	// tracks the proxy but is no longer referenced (a removal) whose
 	// patch succeeds.
 	referenced := programmedByTestPolicy("default", 1)
-	dereferenced := &proxyv1alpha1.Policy{
+	dereferenced := &praxisv1alpha1.Policy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "policy-b",
 			Namespace:  "default",
 			Generation: 1,
 			UID:        "policy-b-uid",
 		},
-		Status: proxyv1alpha1.PraxisDefinitionStatus{
+		Status: praxisv1alpha1.PraxisDefinitionStatus{
 			ProgrammedBy: []string{"default/gw"},
 			Conditions: []metav1.Condition{{
-				Type:               proxyv1alpha1.ConditionTypeProgrammed,
+				Type:               praxisv1alpha1.ConditionTypeProgrammed,
 				Status:             metav1.ConditionTrue,
 				Reason:             "Rendered",
 				ObservedGeneration: 1,
@@ -444,7 +444,7 @@ func TestReconcilePolicyProgrammedByContinuesRemainingBookkeeping(t *testing.T) 
 	if len(got.Status.ProgrammedBy) != 0 {
 		t.Errorf("programmedBy = %v, want the independent removal to have run", got.Status.ProgrammedBy)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "NotRendered" {
 		t.Errorf("programmed condition = %+v, want False/NotRendered after the removal", cond)
 	}
@@ -468,7 +468,7 @@ func TestPolicyStatusPatchConflictsWithConcurrentProgrammedWrite(t *testing.T) {
 	policy := programmedByTestPolicy("default", 1)
 	policy.Spec.Document = "engine_settings:\n  log_level: info\n"
 	policy.Status.Conditions = []metav1.Condition{{
-		Type:               proxyv1alpha1.ConditionTypeAccepted,
+		Type:               praxisv1alpha1.ConditionTypeAccepted,
 		Status:             metav1.ConditionFalse,
 		Reason:             "InvalidDocument",
 		ObservedGeneration: 1,
@@ -480,7 +480,7 @@ func TestPolicyStatusPatchConflictsWithConcurrentProgrammedWrite(t *testing.T) {
 	// of the race.
 	injected := false
 	cl := proxyTestClientBuilder(scheme).
-		WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+		WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
 		WithObjects(policy).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string,
@@ -509,11 +509,11 @@ func TestPolicyStatusPatchConflictsWithConcurrentProgrammedWrite(t *testing.T) {
 		t.Fatalf("reconcile error = %v, want a conflict from the stale status patch", err)
 	}
 
-	got := &proxyv1alpha1.Policy{}
+	got := &praxisv1alpha1.Policy{}
 	if err := cl.Get(ctx, types.NamespacedName{Namespace: "default", Name: policy.Name}, got); err != nil {
 		t.Fatalf("get policy: %v", err)
 	}
-	if apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed) == nil {
+	if apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed) == nil {
 		t.Fatal("programmed condition wiped by the policy controller's stale status patch")
 	}
 }
@@ -524,11 +524,11 @@ func TestReconcilePolicyProgrammedByTracksCrossNamespacePolicy(t *testing.T) {
 
 	policy := programmedByTestPolicy("other", 1)
 	proxy := programmedByTestProxy()
-	proxy.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
 		Name: "policy",
-		Ref: &proxyv1alpha1.PraxisFilterReference{
-			Group:     proxyv1alpha1.PraxisGroup,
-			Kind:      proxyv1alpha1.PolicyKind,
+		Ref: &praxisv1alpha1.PraxisFilterReference{
+			Group:     praxisv1alpha1.PraxisGroup,
+			Kind:      praxisv1alpha1.PolicyKind,
 			Name:      "policy-a",
 			Namespace: "other",
 		},
@@ -548,15 +548,15 @@ func TestReconcilePolicyProgrammedByTracksCrossNamespacePolicy(t *testing.T) {
 // proxyReferencingTestPolicy returns a proxy fixture with the given
 // identity whose filter chain references policy-a in the proxy's own
 // namespace.
-func proxyReferencingTestPolicy(namespace, name string) *proxyv1alpha1.Proxy {
+func proxyReferencingTestPolicy(namespace, name string) *praxisv1alpha1.Proxy {
 	proxy := guardTestProxy()
 	proxy.Namespace = namespace
 	proxy.Name = name
-	proxy.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{{
+	proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{{
 		Name: "policy",
-		Ref: &proxyv1alpha1.PraxisFilterReference{
-			Group: proxyv1alpha1.PraxisGroup,
-			Kind:  proxyv1alpha1.PolicyKind,
+		Ref: &praxisv1alpha1.PraxisFilterReference{
+			Group: praxisv1alpha1.PraxisGroup,
+			Kind:  praxisv1alpha1.PolicyKind,
 			Name:  "policy-a",
 		},
 	}}
@@ -578,8 +578,8 @@ func TestMapPolicyUpdateToProxies(t *testing.T) {
 	tests := []struct {
 		name        string
 		seed        []client.Object
-		oldPolicy   *proxyv1alpha1.Policy
-		newPolicy   *proxyv1alpha1.Policy
+		oldPolicy   *praxisv1alpha1.Policy
+		newPolicy   *praxisv1alpha1.Policy
 		wantProxies []types.NamespacedName
 	}{
 		{
@@ -642,20 +642,20 @@ func TestMapPolicyUpdateToProxies(t *testing.T) {
 		},
 		{
 			name: "unrelated status change enqueues nothing",
-			oldPolicy: func() *proxyv1alpha1.Policy {
+			oldPolicy: func() *praxisv1alpha1.Policy {
 				policy := programmedByTestPolicy("default", 1, "default/gw")
 				policy.Status.Conditions = []metav1.Condition{{
-					Type:               proxyv1alpha1.ConditionTypeAccepted,
+					Type:               praxisv1alpha1.ConditionTypeAccepted,
 					Status:             metav1.ConditionFalse,
 					Reason:             "InvalidDocument",
 					ObservedGeneration: 1,
 				}}
 				return policy
 			}(),
-			newPolicy: func() *proxyv1alpha1.Policy {
+			newPolicy: func() *praxisv1alpha1.Policy {
 				policy := programmedByTestPolicy("default", 1, "default/gw")
 				policy.Status.Conditions = []metav1.Condition{{
-					Type:               proxyv1alpha1.ConditionTypeAccepted,
+					Type:               praxisv1alpha1.ConditionTypeAccepted,
 					Status:             metav1.ConditionTrue,
 					Reason:             "Rendered",
 					ObservedGeneration: 1,
@@ -686,7 +686,7 @@ func TestMapPolicyUpdateToProxies(t *testing.T) {
 				seed = append(seed, obj.DeepCopyObject().(client.Object))
 			}
 			cl := proxyTestClientBuilder(scheme).
-				WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+				WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
 				WithObjects(seed...).
 				Build()
 			r := &ProxyReconciler{Client: cl, Scheme: scheme}
@@ -772,7 +772,7 @@ func TestEnqueuePolicyDeleteProxies(t *testing.T) {
 				seed = append(seed, obj.DeepCopyObject().(client.Object))
 			}
 			cl := proxyTestClientBuilder(scheme).
-				WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+				WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
 				WithObjects(seed...).
 				Build()
 			r := &ProxyReconciler{Client: cl, Scheme: scheme}

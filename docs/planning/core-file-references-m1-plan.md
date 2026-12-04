@@ -32,9 +32,9 @@
 ## Task 1A — API types, CEL validation, CRD generation
 
 **Files:**
-- Modify: `api/proxy/v1alpha1/common_types.go` (add `PraxisFileReference`, `PraxisFileSourceRef`)
-- Modify: `api/proxy/v1alpha1/filterchain_types.go` (`PraxisInlineFilter.Files`)
-- Modify: `api/proxy/v1alpha1/policy_types.go` (`PolicySpec.Files`)
+- Modify: `api/praxis/v1alpha1/common_types.go` (add `PraxisFileReference`, `PraxisFileSourceRef`)
+- Modify: `api/praxis/v1alpha1/filterchain_types.go` (`PraxisInlineFilter.Files`)
+- Modify: `api/praxis/v1alpha1/policy_types.go` (`PolicySpec.Files`)
 - Generated: `zz_generated.deepcopy.go`, `config/crd/bases/*`, `config/rbac/*`
 - Test: `test/integration/...` (CRD/CEL envtest, alongside existing schema tests)
 
@@ -110,7 +110,7 @@ type sourceProjection struct {
 // union of keys, WholeSource if any reference omits key; errors on a same-name
 // Secret and ConfigMap colliding under one chain root. namespace is the resolving
 // (same-)namespace applied to every projection (PraxisFileSourceRef carries none).
-func planProjections(chain, namespace string, refs []proxyv1alpha1.PraxisFileReference) ([]sourceProjection, error)
+func planProjections(chain, namespace string, refs []praxisv1alpha1.PraxisFileReference) ([]sourceProjection, error)
 ```
 
 **DONE** — shipped on `gh-issue-93-phase-1` (`filerefs.go`). `chainPoliciesRoot` deferred to 1E-i; `planProjections` takes `namespace`.
@@ -153,7 +153,7 @@ old ConfigMap untouched.
 func mountLayoutRevision(volumes []corev1.Volume, mounts []corev1.VolumeMount) string
 // configMapName becomes layout-keyed; a stable base when the layout is the default
 // (no file mounts) so existing Proxies keep their current ConfigMap name.
-func configMapName(proxy *proxyv1alpha1.Proxy, layoutRev string) string
+func configMapName(proxy *praxisv1alpha1.Proxy, layoutRev string) string
 ```
 
 - [ ] **Step 1 — Write failing tests:**

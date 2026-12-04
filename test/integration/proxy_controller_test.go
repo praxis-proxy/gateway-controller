@@ -19,28 +19,28 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 	"github.com/praxis-proxy/gateway-controller/internal/controller"
 )
 
 const proxyReconcileTimeout = 5 * time.Second
 
-func validProxy(name string) *proxyv1alpha1.Proxy {
-	return &proxyv1alpha1.Proxy{
+func validProxy(name string) *praxisv1alpha1.Proxy {
+	return &praxisv1alpha1.Proxy{
 		ObjectMeta: metav1.ObjectMeta{
 			GenerateName: name + "-",
 			Namespace:    "default",
 		},
-		Spec: proxyv1alpha1.ProxySpec{
+		Spec: praxisv1alpha1.ProxySpec{
 			Image: "ghcr.io/praxis-proxy/praxis:latest",
-			FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+			FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 				Name: "main",
-				Filters: []proxyv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.PraxisFilterEntry{{
 					Name:         "rl",
-					InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
 				}},
 			}},
-			Listeners: []proxyv1alpha1.PraxisListener{{
+			Listeners: []praxisv1alpha1.PraxisListener{{
 				Name:         "http",
 				Port:         8080,
 				FilterChains: []string{"main"},
@@ -49,16 +49,16 @@ func validProxy(name string) *proxyv1alpha1.Proxy {
 	}
 }
 
-func acceptedCondition(ctx context.Context, proxy *proxyv1alpha1.Proxy) *metav1.Condition {
-	got := &proxyv1alpha1.Proxy{}
+func acceptedCondition(ctx context.Context, proxy *praxisv1alpha1.Proxy) *metav1.Condition {
+	got := &praxisv1alpha1.Proxy{}
 	Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 	proxy.Status = got.Status
 	proxy.ResourceVersion = got.ResourceVersion
 	proxy.Generation = got.Generation
-	return meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+	return meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 }
 
-func createProxy(ctx context.Context, proxy *proxyv1alpha1.Proxy) {
+func createProxy(ctx context.Context, proxy *praxisv1alpha1.Proxy) {
 	Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
 	DeferCleanup(func(ctx context.Context) error {
 		return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
@@ -85,17 +85,17 @@ func expectKubernetesServiceFamily(ctx context.Context, family corev1.IPFamily) 
 
 // policyRefEntry returns a filter entry referencing a Policy in the
 // proxy's namespace.
-func policyRefEntry(name string) proxyv1alpha1.PraxisFilterEntry {
-	return proxyv1alpha1.PraxisFilterEntry{
+func policyRefEntry(name string) praxisv1alpha1.PraxisFilterEntry {
+	return praxisv1alpha1.PraxisFilterEntry{
 		Name: "policy",
-		Ref: &proxyv1alpha1.PraxisFilterReference{
-			Group: proxyv1alpha1.PraxisGroup, Kind: proxyv1alpha1.PolicyKind, Name: name,
+		Ref: &praxisv1alpha1.PraxisFilterReference{
+			Group: praxisv1alpha1.PraxisGroup, Kind: praxisv1alpha1.PolicyKind, Name: name,
 		},
 	}
 }
 
 var _ = Describe("Proxy Controller", func() {
-	expectValidationError := func(ctx context.Context, proxy *proxyv1alpha1.Proxy, substring string) {
+	expectValidationError := func(ctx context.Context, proxy *praxisv1alpha1.Proxy, substring string) {
 		Eventually(func(gom Gomega, ctx context.Context) {
 			cond := acceptedCondition(ctx, proxy)
 			gom.Expect(cond).NotTo(BeNil())
@@ -120,11 +120,11 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should reject duplicate entry names within a chain", func(ctx context.Context) {
 		proxy := validProxy("dup-entry")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -135,12 +135,12 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should reject duplicate entry names within a listener pipeline", func(ctx context.Context) {
 		proxy := validProxy("dup-pipeline-name")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{
-			{Name: "chain-a", Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "shared", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{
+			{Name: "chain-a", Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			}},
-			{Name: "chain-b", Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "shared", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "access_log"}},
+			{Name: "chain-b", Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "shared", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "access_log"}},
 			}},
 		}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain-a", "chain-b"}
@@ -151,11 +151,11 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should reject terminal filter that is not last in chain", func(ctx context.Context) {
 		proxy := validProxy("terminal-not-last")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -166,10 +166,10 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should reject listener referencing undefined chain", func(ctx context.Context) {
 		proxy := validProxy("undefined-chain-ref")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "real",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{{
-				Name: "f", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{{
+				Name: "f", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
 			}},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"real", "ghost"}
@@ -187,11 +187,11 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should report multiple validation errors together", func(ctx context.Context) {
 		proxy := validProxy("multi-error")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"missing"}
@@ -209,11 +209,11 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should transition Accepted from False to True when spec is fixed", func(ctx context.Context) {
 		proxy := validProxy("fix-transition")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -225,9 +225,9 @@ var _ = Describe("Proxy Controller", func() {
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
-		proxy.Spec.FilterChains[0].Filters = []proxyv1alpha1.PraxisFilterEntry{
-			{Name: "after", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-			{Name: "term", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+		proxy.Spec.FilterChains[0].Filters = []praxisv1alpha1.PraxisFilterEntry{
+			{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
 		}
 		Expect(k8sClient.Update(ctx, proxy)).To(Succeed())
 
@@ -249,11 +249,11 @@ var _ = Describe("Proxy Controller", func() {
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "main",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "term", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
-				{Name: "after", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "term", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "iterative_request_router"}},
+				{Name: "after", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		Expect(k8sClient.Update(ctx, proxy)).To(Succeed())
@@ -397,9 +397,9 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(cond.Reason).To(Equal("ConfigPublished"))
@@ -412,9 +412,9 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(got.Status.Listeners).To(HaveLen(1))
@@ -425,11 +425,11 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should not create ConfigMap for invalid proxy", func(ctx context.Context) {
 		proxy := validProxy("cm-no-create")
-		proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+		proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 			Name: "chain",
-			Filters: []proxyv1alpha1.PraxisFilterEntry{
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
-				{Name: "dup", InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+			Filters: []praxisv1alpha1.PraxisFilterEntry{
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
+				{Name: "dup", InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"}},
 			},
 		}}
 		proxy.Spec.Listeners[0].FilterChains = []string{"chain"}
@@ -455,14 +455,14 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			accepted := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			accepted := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(accepted).NotTo(BeNil())
 			gom.Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(accepted.Reason).To(Equal("ConfigRenderError"))
 			gom.Expect(accepted.Message).To(ContainSubstring(`reserved keys "filter"`))
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionFalse))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
@@ -483,19 +483,19 @@ var _ = Describe("Proxy Controller", func() {
 		// instead of published as a pod that can never start. The
 		// reference is a fixed name: validProxy's name is generated
 		// only at creation.
-		proxy.Spec.Listeners[0].TLS = &proxyv1alpha1.PraxisListenerTLS{
-			CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "unresolved-refs-cert"},
+		proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
+			CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "unresolved-refs-cert"},
 		}
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			accepted := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			accepted := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(accepted).NotTo(BeNil())
 			gom.Expect(accepted.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(accepted.Reason).To(Equal("Valid"))
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(resolved.Reason).To(Equal("UnresolvedRefs"))
@@ -524,7 +524,7 @@ var _ = Describe("Proxy Controller", func() {
 		DeferCleanup(func(ctx context.Context) error {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, cert))
 		})
-		got := &proxyv1alpha1.Proxy{}
+		got := &praxisv1alpha1.Proxy{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 		if got.Annotations == nil {
 			got.Annotations = map[string]string{}
@@ -533,12 +533,12 @@ var _ = Describe("Proxy Controller", func() {
 		Expect(k8sClient.Update(ctx, got)).To(Succeed())
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionTrue))
-			programmed := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			programmed := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(programmed).NotTo(BeNil())
 			gom.Expect(programmed.Status).To(Equal(metav1.ConditionTrue))
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
@@ -549,7 +549,7 @@ var _ = Describe("Proxy Controller", func() {
 		// The Praxis runtime refuses non-loopback admin binds at startup
 		// without its allow_public_admin option, so the controller must
 		// reject the spec before publishing a crash-looping config.
-		proxy.Spec.Admin = &proxyv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
+		proxy.Spec.Admin = &praxisv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
 		createProxy(ctx, proxy)
 
 		expectValidationError(ctx, proxy, "allowPublicAdmin")
@@ -565,14 +565,14 @@ var _ = Describe("Proxy Controller", func() {
 	It("publishes a public admin bind with the opt-in", func(ctx context.Context) {
 		proxy := validProxy("admin-public-optin")
 		allowPublic := true
-		proxy.Spec.Admin = &proxyv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
-		proxy.Spec.InsecureOptions = &proxyv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic}
+		proxy.Spec.Admin = &praxisv1alpha1.PraxisAdmin{Address: "0.0.0.0:19901"}
+		proxy.Spec.InsecureOptions = &praxisv1alpha1.PraxisInsecureOptions{AllowPublicAdmin: &allowPublic}
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			cm := &corev1.ConfigMap{}
@@ -591,7 +591,7 @@ var _ = Describe("Proxy Controller", func() {
 	It("renders allowPrivateUpstreams into the Praxis config", func(ctx context.Context) {
 		proxy := validProxy("private-upstreams")
 		allowPrivate := true
-		proxy.Spec.InsecureOptions = &proxyv1alpha1.PraxisInsecureOptions{AllowPrivateUpstreams: &allowPrivate}
+		proxy.Spec.InsecureOptions = &praxisv1alpha1.PraxisInsecureOptions{AllowPrivateUpstreams: &allowPrivate}
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
@@ -705,7 +705,7 @@ var _ = Describe("Proxy Controller", func() {
 
 		// Listener changes require a new process and must roll a replacement pod.
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -767,9 +767,9 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeReady)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeReady)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(cond.Reason).To(Equal("NoReadyReplicas"))
@@ -786,14 +786,14 @@ var _ = Describe("Proxy Controller", func() {
 			deploy := &appsv1.Deployment{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), deploy)).To(Succeed())
 			originalTemplate = deploy.Spec.Template
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.PublishedRevision).NotTo(BeEmpty())
 			originalRevision = got.Status.PublishedRevision
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -807,7 +807,7 @@ var _ = Describe("Proxy Controller", func() {
 				Name: proxy.Name + "-config", Namespace: proxy.Namespace,
 			}, cm)).To(Succeed())
 			gom.Expect(cm.Data["config.yaml"]).To(ContainSubstring("access_log"))
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.PublishedRevision).NotTo(BeEmpty())
 			gom.Expect(got.Status.PublishedRevision).NotTo(Equal(originalRevision))
@@ -826,13 +826,13 @@ var _ = Describe("Proxy Controller", func() {
 			deploy := &appsv1.Deployment{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), deploy)).To(Succeed())
 			originalTemplate = deploy.Spec.Template
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.PublishedRevision).NotTo(BeEmpty())
 			originalRevision = got.Status.PublishedRevision
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -844,7 +844,7 @@ var _ = Describe("Proxy Controller", func() {
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), deploy)).To(Succeed())
 			gom.Expect(deploy.Spec.Replicas).To(HaveValue(Equal(int32(3))))
 			gom.Expect(deploy.Spec.Template).To(Equal(originalTemplate))
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.ObservedGeneration).To(Equal(got.Generation))
 			gom.Expect(got.Status.PublishedRevision).To(Equal(originalRevision))
@@ -892,14 +892,14 @@ var _ = Describe("Proxy Controller", func() {
 			svc := &corev1.Service{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), svc)).To(Succeed())
 			gom.Expect(svc.Spec.IPFamilies).To(Equal([]corev1.IPFamily{corev1.IPv4Protocol}))
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.PublishedRevision).NotTo(BeEmpty())
 			originalRevision = got.Status.PublishedRevision
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -913,9 +913,9 @@ var _ = Describe("Proxy Controller", func() {
 		// configuration and workload first and failing on the Service
 		// update afterwards.
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(cond.Reason).To(Equal("ServiceFamilyConflict"))
@@ -933,7 +933,7 @@ var _ = Describe("Proxy Controller", func() {
 		// A bind that accepts the retained family publishes again and
 		// clears the conflict.
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -943,9 +943,9 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			cond := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(got.Status.PublishedRevision).NotTo(Equal(originalRevision))
@@ -966,12 +966,12 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
-			nodePort := proxyv1alpha1.ServiceType(corev1.ServiceTypeNodePort)
-			got.Spec.Service = &proxyv1alpha1.ProxyService{Type: &nodePort}
+			nodePort := praxisv1alpha1.ServiceType(corev1.ServiceTypeNodePort)
+			got.Spec.Service = &praxisv1alpha1.ProxyService{Type: &nodePort}
 			return k8sClient.Update(ctx, got)
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
@@ -996,7 +996,7 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -1021,14 +1021,14 @@ var _ = Describe("Proxy Controller", func() {
 
 		var origRevision string
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.DesiredRevision).NotTo(BeEmpty())
 			origRevision = got.Status.DesiredRevision
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -1037,7 +1037,7 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			gom.Expect(got.Status.DesiredRevision).NotTo(BeEmpty())
 			gom.Expect(got.Status.DesiredRevision).NotTo(Equal(origRevision))
@@ -1046,9 +1046,9 @@ var _ = Describe("Proxy Controller", func() {
 
 	It("should set Accepted=False and ResolvedRefs=False for unrenderable filter", func(ctx context.Context) {
 		proxy := validProxy("render-error")
-		proxy.Spec.FilterChains[0].Filters[0] = proxyv1alpha1.PraxisFilterEntry{
+		proxy.Spec.FilterChains[0].Filters[0] = praxisv1alpha1.PraxisFilterEntry{
 			Name: "unknown",
-			Ref: &proxyv1alpha1.PraxisFilterReference{
+			Ref: &praxisv1alpha1.PraxisFilterReference{
 				Group: "other.io",
 				Kind:  "CustomFilter",
 				Name:  "my-filter",
@@ -1057,14 +1057,14 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			accepted := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			accepted := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(accepted).NotTo(BeNil())
 			gom.Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(accepted.Reason).To(Equal("ConfigRenderError"))
 			gom.Expect(accepted.Message).To(ContainSubstring("unsupported filter"))
-			resolved := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeResolvedRefs)
+			resolved := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(resolved).NotTo(BeNil())
 			gom.Expect(resolved.Status).To(Equal(metav1.ConditionFalse))
 			gom.Expect(resolved.Reason).To(Equal("ConfigRenderError"))
@@ -1076,10 +1076,10 @@ var _ = Describe("Proxy Controller", func() {
 		proxy.Spec.FilterChains[0].Filters[0] = policyRefEntry("missing")
 		createProxy(ctx, proxy)
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			for _, conditionType := range []string{
-				proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
+				praxisv1alpha1.ConditionTypeAccepted, praxisv1alpha1.ConditionTypeResolvedRefs,
 			} {
 				condition := meta.FindStatusCondition(got.Status.Conditions, conditionType)
 				gom.Expect(condition).NotTo(BeNil())
@@ -1098,18 +1098,18 @@ var _ = Describe("Proxy Controller", func() {
 	})
 
 	It("should publish policy filter configuration for resolved policy references", func(ctx context.Context) {
-		bodyAccess := proxyv1alpha1.BodyAccessReadWrite
+		bodyAccess := praxisv1alpha1.BodyAccessReadWrite
 		initTimeoutSeconds := int32(45)
 		llmProvider := "openai"
 		requireModel := true
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{Name: "llm-guardrails", Namespace: "default"},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "kind: policy-document",
-				Filter: &proxyv1alpha1.PolicyFilterConfig{
+				Filter: &praxisv1alpha1.PolicyFilterConfig{
 					BodyAccess:         &bodyAccess,
 					InitTimeoutSeconds: &initTimeoutSeconds,
-					LLM: &proxyv1alpha1.PolicyLLMOptions{
+					LLM: &praxisv1alpha1.PolicyLLMOptions{
 						Provider:     &llmProvider,
 						RequireModel: &requireModel,
 					},
@@ -1125,10 +1125,10 @@ var _ = Describe("Proxy Controller", func() {
 		proxy.Spec.FilterChains[0].Filters[0] = policyRefEntry("llm-guardrails")
 		createProxy(ctx, proxy)
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			for _, conditionType := range []string{
-				proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
+				praxisv1alpha1.ConditionTypeAccepted, praxisv1alpha1.ConditionTypeResolvedRefs,
 			} {
 				condition := meta.FindStatusCondition(got.Status.Conditions, conditionType)
 				gom.Expect(condition).NotTo(BeNil())
@@ -1148,12 +1148,12 @@ var _ = Describe("Proxy Controller", func() {
 	})
 
 	It("should re-render every referencing proxy when a policy's spec changes", func(ctx context.Context) {
-		bodyAccess := proxyv1alpha1.BodyAccessReadWrite
-		policy := &proxyv1alpha1.Policy{
+		bodyAccess := praxisv1alpha1.BodyAccessReadWrite
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{Name: "spec-change-policy", Namespace: "default"},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "kind: policy-document",
-				Filter:   &proxyv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
+				Filter:   &praxisv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
 			},
 		}
 		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
@@ -1176,11 +1176,11 @@ var _ = Describe("Proxy Controller", func() {
 		// only the policy watch's spec-change branch can trigger the
 		// proxy to pick this up.
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Policy{}
+			got := &praxisv1alpha1.Policy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), got); err != nil {
 				return err
 			}
-			readOnly := proxyv1alpha1.BodyAccessReadOnly
+			readOnly := praxisv1alpha1.BodyAccessReadOnly
 			got.Spec.Filter.BodyAccess = &readOnly
 			return k8sClient.Update(ctx, got)
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
@@ -1193,12 +1193,12 @@ var _ = Describe("Proxy Controller", func() {
 	})
 
 	It("should re-render referencing proxies when a policy is deleted", func(ctx context.Context) {
-		bodyAccess := proxyv1alpha1.BodyAccessReadWrite
-		policy := &proxyv1alpha1.Policy{
+		bodyAccess := praxisv1alpha1.BodyAccessReadWrite
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{Name: "deleted-policy", Namespace: "default"},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "kind: policy-document",
-				Filter:   &proxyv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
+				Filter:   &praxisv1alpha1.PolicyFilterConfig{BodyAccess: &bodyAccess},
 			},
 		}
 		Expect(k8sClient.Create(ctx, policy)).To(Succeed())
@@ -1213,9 +1213,9 @@ var _ = Describe("Proxy Controller", func() {
 		configMapKey := types.NamespacedName{Name: proxy.Name + "-config", Namespace: proxy.Namespace}
 		var published string
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			condition := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeAccepted)
+			condition := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeAccepted)
 			gom.Expect(condition).NotTo(BeNil())
 			gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue))
 
@@ -1232,10 +1232,10 @@ var _ = Describe("Proxy Controller", func() {
 		Expect(k8sClient.Delete(ctx, policy)).To(Succeed())
 
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			for _, conditionType := range []string{
-				proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
+				praxisv1alpha1.ConditionTypeAccepted, praxisv1alpha1.ConditionTypeResolvedRefs,
 			} {
 				condition := meta.FindStatusCondition(got.Status.Conditions, conditionType)
 				gom.Expect(condition).NotTo(BeNil())
@@ -1254,9 +1254,9 @@ var _ = Describe("Proxy Controller", func() {
 		Expect(k8sClient.Get(ctx, configMapKey, cm)).To(Succeed())
 		Expect(cm.Data["config.yaml"]).To(Equal(published))
 
-		got := &proxyv1alpha1.Proxy{}
+		got := &praxisv1alpha1.Proxy{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-		programmed := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+		programmed := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 		Expect(programmed).NotTo(BeNil())
 		Expect(programmed.Status).To(Equal(metav1.ConditionTrue))
 		Expect(programmed.Reason).To(Equal("ConfigPublished"))
@@ -1267,9 +1267,9 @@ var _ = Describe("Proxy Controller", func() {
 		createProxy(ctx, proxy)
 		var originalConfig string
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
-			condition := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			condition := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(condition).NotTo(BeNil())
 			gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue))
 			cm := &corev1.ConfigMap{}
@@ -1279,7 +1279,7 @@ var _ = Describe("Proxy Controller", func() {
 			originalConfig = cm.Data["config.yaml"]
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 		Eventually(func(ctx context.Context) error {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got); err != nil {
 				return err
 			}
@@ -1287,10 +1287,10 @@ var _ = Describe("Proxy Controller", func() {
 			return k8sClient.Update(ctx, got)
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 		Eventually(func(gom Gomega, ctx context.Context) {
-			got := &proxyv1alpha1.Proxy{}
+			got := &praxisv1alpha1.Proxy{}
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 			for _, conditionType := range []string{
-				proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
+				praxisv1alpha1.ConditionTypeAccepted, praxisv1alpha1.ConditionTypeResolvedRefs,
 			} {
 				condition := meta.FindStatusCondition(got.Status.Conditions, conditionType)
 				gom.Expect(condition).NotTo(BeNil())
@@ -1300,7 +1300,7 @@ var _ = Describe("Proxy Controller", func() {
 			}
 			// The previously valid configuration stays published and
 			// programmed at its last valid generation.
-			programmed := meta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+			programmed := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 			gom.Expect(programmed).NotTo(BeNil())
 			gom.Expect(programmed.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(programmed.ObservedGeneration).To(BeNumerically("<", got.Generation))
@@ -1324,7 +1324,7 @@ var _ = Describe("Proxy Controller", func() {
 		Expect(k8sClient.Delete(ctx, proxy)).To(Succeed())
 
 		Eventually(func(ctx context.Context) bool {
-			err := mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &proxyv1alpha1.Proxy{})
+			err := mgrClient.Get(ctx, client.ObjectKeyFromObject(proxy), &praxisv1alpha1.Proxy{})
 			return err != nil
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(BeTrue())
 
@@ -1343,7 +1343,7 @@ var _ = Describe("Proxy Controller", func() {
 var _ = Describe("Proxy owned-child reconciliation", func() {
 	// waitForChildren returns the proxy's owned ConfigMap, Deployment and
 	// Service once all three exist.
-	waitForChildren := func(ctx context.Context, proxy *proxyv1alpha1.Proxy) (
+	waitForChildren := func(ctx context.Context, proxy *praxisv1alpha1.Proxy) (
 		*corev1.ConfigMap, *appsv1.Deployment, *corev1.Service,
 	) {
 		cm, deploy, svc := &corev1.ConfigMap{}, &appsv1.Deployment{}, &corev1.Service{}

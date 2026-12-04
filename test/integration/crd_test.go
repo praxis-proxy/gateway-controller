@@ -10,16 +10,16 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // validProxySpec is the smallest spec the CRD admits. The rejection cases
 // below each break one field of it, so that a failure names the constraint
 // that is missing rather than any of the others.
-func validProxySpec() proxyv1alpha1.ProxySpec {
-	return proxyv1alpha1.ProxySpec{
+func validProxySpec() praxisv1alpha1.ProxySpec {
+	return praxisv1alpha1.ProxySpec{
 		Image: "example.com/praxis:latest",
-		Listeners: []proxyv1alpha1.PraxisListener{
+		Listeners: []praxisv1alpha1.PraxisListener{
 			{Name: "http", Port: 8080},
 		},
 	}
@@ -27,7 +27,7 @@ func validProxySpec() proxyv1alpha1.ProxySpec {
 
 var _ = Describe("Proxy CRD", func() {
 	It("accepts a minimal valid Proxy and reads it back", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "valid-",
 				Namespace:    "default",
@@ -44,14 +44,14 @@ var _ = Describe("Proxy CRD", func() {
 			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 		})
 
-		got := &proxyv1alpha1.Proxy{}
+		got := &praxisv1alpha1.Proxy{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
 		Expect(got.Spec.Image).To(Equal("example.com/praxis:latest"))
 	})
 
 	It("rejects a Proxy with a missing image field", func(ctx context.Context) {
 		proxy := &unstructured.Unstructured{}
-		proxy.SetGroupVersionKind(proxyv1alpha1.GroupVersion.WithKind("Proxy"))
+		proxy.SetGroupVersionKind(praxisv1alpha1.GroupVersion.WithKind("Proxy"))
 		proxy.SetNamespace("default")
 		proxy.SetGenerateName("no-image-")
 
@@ -73,7 +73,7 @@ var _ = Describe("Proxy CRD", func() {
 
 	It("rejects a Proxy with a listener missing a port", func(ctx context.Context) {
 		proxy := &unstructured.Unstructured{}
-		proxy.SetGroupVersionKind(proxyv1alpha1.GroupVersion.WithKind("Proxy"))
+		proxy.SetGroupVersionKind(praxisv1alpha1.GroupVersion.WithKind("Proxy"))
 		proxy.SetNamespace("default")
 		proxy.SetGenerateName("no-port-")
 
@@ -97,8 +97,8 @@ var _ = Describe("Proxy CRD", func() {
 	// These assert that the validation markers on the Go types reached the
 	// generated schema, which is the part that can silently regress.
 	DescribeTable("rejects an invalid Proxy",
-		func(ctx context.Context, name string, breakSpec func(*proxyv1alpha1.ProxySpec)) {
-			proxy := &proxyv1alpha1.Proxy{
+		func(ctx context.Context, name string, breakSpec func(*praxisv1alpha1.ProxySpec)) {
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      name,
 					Namespace: "default",
@@ -115,43 +115,43 @@ var _ = Describe("Proxy CRD", func() {
 				"expected a schema validation error, got: %v", err)
 		},
 		Entry("an empty image", "empty-image",
-			func(spec *proxyv1alpha1.ProxySpec) { spec.Image = "" }),
+			func(spec *praxisv1alpha1.ProxySpec) { spec.Image = "" }),
 		// listeners has no omitempty, so these two reach the apiserver as
 		// null and as [], and fail different parts of the schema.
 		Entry("null listeners", "null-listeners",
-			func(spec *proxyv1alpha1.ProxySpec) { spec.Listeners = nil }),
+			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners = nil }),
 		Entry("an empty listener list", "empty-listeners",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.Listeners = []proxyv1alpha1.PraxisListener{}
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.Listeners = []praxisv1alpha1.PraxisListener{}
 			}),
 		Entry("a listener with an empty name", "empty-listener-name",
-			func(spec *proxyv1alpha1.ProxySpec) { spec.Listeners[0].Name = "" }),
+			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners[0].Name = "" }),
 		Entry("duplicate listener names", "duplicate-listener-names",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.Listeners = append(spec.Listeners, proxyv1alpha1.PraxisListener{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.Listeners = append(spec.Listeners, praxisv1alpha1.PraxisListener{
 					Name: "http",
 					Port: 8081,
 				})
 			}),
 		Entry("a listener port below the minimum", "port-too-low",
-			func(spec *proxyv1alpha1.ProxySpec) { spec.Listeners[0].Port = 0 }),
+			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners[0].Port = 0 }),
 		Entry("a listener port above the maximum", "port-too-high",
-			func(spec *proxyv1alpha1.ProxySpec) { spec.Listeners[0].Port = 65536 }),
+			func(spec *praxisv1alpha1.ProxySpec) { spec.Listeners[0].Port = 65536 }),
 		Entry("a filter entry with neither ref nor inlineFilter", "no-ref-no-inline",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{
 						{Name: "empty"},
 					},
 				}}
 			}),
 		Entry("a listener name exceeding 15 characters", "long-listener-name",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Name = "this-name-is-too-long"
 			}),
 		Entry("a listener name with invalid characters", "bad-listener-chars",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Name = "UPPER"
 			}),
 		// Listener names flow verbatim into container and Service port
@@ -159,59 +159,59 @@ var _ = Describe("Proxy CRD", func() {
 		// (an IANA service name, RFC 6335), not just the DNS-label-ish
 		// shape the previous pattern checked.
 		Entry("a listener name with no letters", "numeric-listener-name",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Name = "123"
 			}),
 		Entry("a listener name with consecutive hyphens", "double-hyphen-listener-name",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Name = "http--api"
 			}),
 		Entry("a listener bindAddress that is a hostname", "hostname-bind",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				bind := "listener.example.com"
 				spec.Listeners[0].BindAddress = &bind
 			}),
 		Entry("a listener bindAddress with an out-of-range IPv4 octet", "bad-ipv4-bind",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				bind := "999.1.2.3"
 				spec.Listeners[0].BindAddress = &bind
 			}),
 		Entry("a listener bindAddress with a single IPv6 group", "short-ipv6-bind",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				bind := "fd00"
 				spec.Listeners[0].BindAddress = &bind
 			}),
 		Entry("a listener bindAddress with repeated IPv6 compression", "double-compression-bind",
-			func(spec *proxyv1alpha1.ProxySpec) {
+			func(spec *praxisv1alpha1.ProxySpec) {
 				bind := "fd00:::1"
 				spec.Listeners[0].BindAddress = &bind
 			}),
 		Entry("a file reference setting both secretRef and configMapRef", "file-both-refs",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 							Type: "auth",
-							Files: []proxyv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.PraxisFileReference{{
 								Name:         "creds",
-								SecretRef:    &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
-								ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+								SecretRef:    &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
+								ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
 							}},
 						},
 					}},
 				}}
 			}),
 		Entry("a file reference setting neither secretRef nor configMapRef", "file-no-refs",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 							Type: "auth",
-							Files: []proxyv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.PraxisFileReference{{
 								Name: "creds",
 							}},
 						},
@@ -219,32 +219,32 @@ var _ = Describe("Proxy CRD", func() {
 				}}
 			}),
 		Entry("duplicate file reference names in one files list", "file-duplicate-names",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 							Type: "auth",
-							Files: []proxyv1alpha1.PraxisFileReference{
-								{Name: "creds", SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
-								{Name: "creds", ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+							Files: []praxisv1alpha1.PraxisFileReference{
+								{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
+								{Name: "creds", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
 							},
 						},
 					}},
 				}}
 			}),
 		Entry("a file reference name that is not a DNS-1123 label", "file-bad-name",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "chain",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name: "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 							Type: "auth",
-							Files: []proxyv1alpha1.PraxisFileReference{{
+							Files: []praxisv1alpha1.PraxisFileReference{{
 								Name:      "Bad_Name",
-								SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
+								SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
 							}},
 						},
 					}},
@@ -254,12 +254,12 @@ var _ = Describe("Proxy CRD", func() {
 		// carrying path separators must be rejected at admission rather than
 		// escaping the filter-chains root at projection time.
 		Entry("a filter chain name that is not a DNS-1123 label", "chain-bad-name",
-			func(spec *proxyv1alpha1.ProxySpec) {
-				spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 					Name: "../escape",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name:         "inline",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "auth"},
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "auth"},
 					}},
 				}}
 			}),
@@ -268,19 +268,19 @@ var _ = Describe("Proxy CRD", func() {
 	// These cover the file-reference projection shape on an inline filter:
 	// exactly one of secretRef/configMapRef, optionally scoped to one key.
 	DescribeTable("accepts a valid Proxy with inline filter file references",
-		func(ctx context.Context, name string, files []proxyv1alpha1.PraxisFileReference) {
-			proxy := &proxyv1alpha1.Proxy{
+		func(ctx context.Context, name string, files []praxisv1alpha1.PraxisFileReference) {
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      name,
 					Namespace: "default",
 				},
 				Spec: validProxySpec(),
 			}
-			proxy.Spec.FilterChains = []proxyv1alpha1.ProxyFilterChain{{
+			proxy.Spec.FilterChains = []praxisv1alpha1.ProxyFilterChain{{
 				Name: "chain",
-				Filters: []proxyv1alpha1.PraxisFilterEntry{{
+				Filters: []praxisv1alpha1.PraxisFilterEntry{{
 					Name: "inline",
-					InlineFilter: &proxyv1alpha1.PraxisInlineFilter{
+					InlineFilter: &praxisv1alpha1.PraxisInlineFilter{
 						Type:  "auth",
 						Files: files,
 					},
@@ -294,22 +294,22 @@ var _ = Describe("Proxy CRD", func() {
 			})
 		},
 		Entry("a secretRef with a key", "file-secret-key",
-			[]proxyv1alpha1.PraxisFileReference{{
+			[]praxisv1alpha1.PraxisFileReference{{
 				Name: "creds",
-				SecretRef: &proxyv1alpha1.PraxisFileSourceRef{
+				SecretRef: &praxisv1alpha1.PraxisFileSourceRef{
 					Name: "a-secret",
 					Key:  new("token"),
 				},
 			}}),
 		Entry("a configMapRef with no key (whole source)", "file-configmap-whole",
-			[]proxyv1alpha1.PraxisFileReference{{
+			[]praxisv1alpha1.PraxisFileReference{{
 				Name:         "overlay",
-				ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+				ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
 			}}),
 	)
 
 	It("rejects a Proxy with a name exceeding 63 characters", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "a234567890b234567890c234567890d234567890e234567890f234567890g2345",
 				Namespace: "default",
@@ -326,7 +326,7 @@ var _ = Describe("Proxy CRD", func() {
 	// Service names must be DNS labels, so a dotted proxy name passes
 	// admission only to fail at Service creation.
 	It("rejects a Proxy whose name is not a DNS label", func(ctx context.Context) {
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "edge.production",
 				Namespace: "default",
@@ -342,14 +342,14 @@ var _ = Describe("Proxy CRD", func() {
 	// Verify that valid port boundaries are accepted
 	DescribeTable("accepts a valid Proxy with boundary port values",
 		func(ctx context.Context, port int32) {
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					GenerateName: "valid-port-",
 					Namespace:    "default",
 				},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []proxyv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.PraxisListener{
 						{Name: "http", Port: port},
 					},
 				},
@@ -372,14 +372,14 @@ var _ = Describe("Proxy CRD", func() {
 	// the dual-stack logic keys on.
 	DescribeTable("accepts a valid Proxy with IP literal bindAddresses",
 		func(ctx context.Context, bind string) {
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					GenerateName: "valid-bind-",
 					Namespace:    "default",
 				},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []proxyv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.PraxisListener{
 						{Name: "http", Port: 8080, BindAddress: &bind},
 					},
 				},
@@ -406,14 +406,14 @@ var _ = Describe("Proxy CRD", func() {
 	// least one letter.
 	DescribeTable("accepts a valid Proxy with port-compatible listener names",
 		func(ctx context.Context, name string) {
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{
 					GenerateName: "valid-listener-",
 					Namespace:    "default",
 				},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: "example.com/praxis:latest",
-					Listeners: []proxyv1alpha1.PraxisListener{
+					Listeners: []praxisv1alpha1.PraxisListener{
 						{Name: name, Port: 8080},
 					},
 				},
@@ -435,16 +435,16 @@ var _ = Describe("Proxy CRD", func() {
 
 var _ = Describe("Policy CRD", func() {
 	It("accepts a Policy with a unique set of file references", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "valid-files-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []proxyv1alpha1.PraxisFileReference{
-					{Name: "creds", SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret", Key: new("token")}},
-					{Name: "overlay", ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+				Files: []praxisv1alpha1.PraxisFileReference{
+					{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret", Key: new("token")}},
+					{Name: "overlay", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
 				},
 			},
 		}
@@ -457,16 +457,16 @@ var _ = Describe("Policy CRD", func() {
 	})
 
 	It("rejects a Policy with duplicate file reference names", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "dup-files-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []proxyv1alpha1.PraxisFileReference{
-					{Name: "creds", SecretRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
-					{Name: "creds", ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
+				Files: []praxisv1alpha1.PraxisFileReference{
+					{Name: "creds", SecretRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"}},
+					{Name: "creds", ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"}},
 				},
 			},
 		}
@@ -478,18 +478,18 @@ var _ = Describe("Policy CRD", func() {
 	})
 
 	It("rejects a Policy file reference with both secretRef and configMapRef set", func(ctx context.Context) {
-		policy := &proxyv1alpha1.Policy{
+		policy := &praxisv1alpha1.Policy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "both-refs-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.PolicySpec{
+			Spec: praxisv1alpha1.PolicySpec{
 				Document: "engine_settings:\n  log_level: info\n",
-				Files: []proxyv1alpha1.PraxisFileReference{
+				Files: []praxisv1alpha1.PraxisFileReference{
 					{
 						Name:         "creds",
-						SecretRef:    &proxyv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
-						ConfigMapRef: &proxyv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
+						SecretRef:    &praxisv1alpha1.PraxisFileSourceRef{Name: "a-secret"},
+						ConfigMapRef: &praxisv1alpha1.PraxisFileSourceRef{Name: "a-configmap"},
 					},
 				},
 			},

@@ -15,7 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // This spec runs only on clusters whose primary Service family is IPv6
@@ -50,16 +50,16 @@ var _ = Describe("Proxy on an IPv6-primary cluster", func() {
 			// Service even though the cluster's primary family is
 			// IPv6; a defaulted Service would be IPv6 and its traffic
 			// unreachable for the bind.
-			proxy := &proxyv1alpha1.Proxy{
+			proxy := &praxisv1alpha1.Proxy{
 				ObjectMeta: metav1.ObjectMeta{Name: "runtime", Namespace: namespace.Name},
-				Spec: proxyv1alpha1.ProxySpec{
+				Spec: praxisv1alpha1.ProxySpec{
 					Image: image, Replicas: new(int32(1)),
-					Listeners: []proxyv1alpha1.PraxisListener{{
+					Listeners: []praxisv1alpha1.PraxisListener{{
 						Name: "http", Port: proxyInitialPort, FilterChains: []string{"main"},
 					}},
-					FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+					FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 						Name: "main",
-						Filters: []proxyv1alpha1.PraxisFilterEntry{{
+						Filters: []praxisv1alpha1.PraxisFilterEntry{{
 							Name: "response", InlineFilter: staticResponse("v1"),
 						}},
 					}},

@@ -15,7 +15,7 @@ import (
 
 	"github.com/praxis-proxy/gateway-controller/internal/controller"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // These specs pin the resource-access wiring the manager runs with
@@ -66,7 +66,7 @@ const (
 type childFixture struct {
 	suffix   string
 	newChild func() client.Object
-	payload  func(gom Gomega, proxy *proxyv1alpha1.Proxy, obj client.Object)
+	payload  func(gom Gomega, proxy *praxisv1alpha1.Proxy, obj client.Object)
 }
 
 var _ = Describe("Cache scoping and direct child reads", func() {
@@ -191,7 +191,7 @@ var _ = Describe("Cache scoping and direct child reads", func() {
 		Entry("ConfigMap", childFixture{
 			suffix:   "-config",
 			newChild: func() client.Object { return &corev1.ConfigMap{} },
-			payload: func(gom Gomega, proxy *proxyv1alpha1.Proxy, obj client.Object) {
+			payload: func(gom Gomega, proxy *praxisv1alpha1.Proxy, obj client.Object) {
 				gom.Expect(obj.(*corev1.ConfigMap).Data).To(HaveKey("config.yaml"),
 					"the converged ConfigMap must keep the published config")
 			},
@@ -199,7 +199,7 @@ var _ = Describe("Cache scoping and direct child reads", func() {
 		Entry("Deployment", childFixture{
 			suffix:   "",
 			newChild: func() client.Object { return &appsv1.Deployment{} },
-			payload: func(gom Gomega, proxy *proxyv1alpha1.Proxy, obj client.Object) {
+			payload: func(gom Gomega, proxy *praxisv1alpha1.Proxy, obj client.Object) {
 				containers := obj.(*appsv1.Deployment).Spec.Template.Spec.Containers
 				gom.Expect(containers).NotTo(BeEmpty(),
 					"the converged Deployment must keep its pod template")
@@ -209,7 +209,7 @@ var _ = Describe("Cache scoping and direct child reads", func() {
 		Entry("Service", childFixture{
 			suffix:   "",
 			newChild: func() client.Object { return &corev1.Service{} },
-			payload: func(gom Gomega, proxy *proxyv1alpha1.Proxy, obj client.Object) {
+			payload: func(gom Gomega, proxy *praxisv1alpha1.Proxy, obj client.Object) {
 				ports := obj.(*corev1.Service).Spec.Ports
 				gom.Expect(ports).To(HaveLen(1),
 					"the converged Service must keep its listener port")

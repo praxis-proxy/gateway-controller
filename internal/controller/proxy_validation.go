@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 const (
@@ -18,10 +18,10 @@ var terminalFilterTypes = map[string]bool{
 	iterativeRequestRouterFilterType: true,
 }
 
-func validateProxySpec(spec *proxyv1alpha1.ProxySpec) []string {
+func validateProxySpec(spec *praxisv1alpha1.ProxySpec) []string {
 	var errs []string
 
-	chainsByName := make(map[string]*proxyv1alpha1.ProxyFilterChain, len(spec.FilterChains))
+	chainsByName := make(map[string]*praxisv1alpha1.ProxyFilterChain, len(spec.FilterChains))
 	for chainIdx, chain := range spec.FilterChains {
 		chainsByName[chain.Name] = &spec.FilterChains[chainIdx]
 
@@ -88,7 +88,7 @@ func validateProxySpec(spec *proxyv1alpha1.ProxySpec) []string {
 // allow_public_admin option, so publishing them would crash-loop the
 // runtime. Loopback follows the runtime's rule — 127.0.0.0/8, ::1, and
 // IPv4-mapped loopback addresses.
-func adminBindRequiresOptIn(admin *proxyv1alpha1.PraxisAdmin, options *proxyv1alpha1.PraxisInsecureOptions) bool {
+func adminBindRequiresOptIn(admin *praxisv1alpha1.PraxisAdmin, options *praxisv1alpha1.PraxisInsecureOptions) bool {
 	if admin == nil {
 		return false
 	}

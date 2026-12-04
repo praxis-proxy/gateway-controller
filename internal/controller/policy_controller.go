@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // IndexPolicyRef indexes Proxy objects by the "namespace/name" keys of
@@ -67,7 +67,7 @@ func (r *PolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, reconcileOutcome, error) {
 	log := logf.FromContext(ctx)
 
-	var policy proxyv1alpha1.Policy
+	var policy praxisv1alpha1.Policy
 	if err := r.Get(ctx, req.NamespacedName, &policy); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, outcomeNotFound, nil
@@ -98,7 +98,7 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if err := yaml.Unmarshal([]byte(policy.Spec.Document), &doc); err != nil {
 		invalidDocument = true
 		apimeta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Type:               praxisv1alpha1.ConditionTypeAccepted,
 			Status:             metav1.ConditionFalse,
 			Reason:             "InvalidDocument",
 			Message:            err.Error(),
@@ -106,7 +106,7 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 		})
 	} else {
 		apimeta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Type:               praxisv1alpha1.ConditionTypeAccepted,
 			Status:             metav1.ConditionTrue,
 			Reason:             "Valid",
 			Message:            "Policy definition is valid",
@@ -115,7 +115,7 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 
 	policyKey := fmt.Sprintf("%s/%s", policy.Namespace, policy.Name)
-	var proxies proxyv1alpha1.ProxyList
+	var proxies praxisv1alpha1.ProxyList
 	if err := r.List(ctx, &proxies, client.MatchingFields{IndexPolicyRef: policyKey}); err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -142,13 +142,13 @@ func (r *PolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&proxyv1alpha1.Policy{}).
+		For(&praxisv1alpha1.Policy{}).
 		// UsedBy is computed from the proxies' filter chains, so a
 		// generation bump is the precise update signal and status
 		// writes fan out nothing. The map handler maps the old object
 		// as well as the new one, so a spec edit that drops a policyRef
 		// still reconciles the policy losing the reference.
-		Watches(&proxyv1alpha1.Proxy{},
+		Watches(&praxisv1alpha1.Proxy{},
 			handler.EnqueueRequestsFromMapFunc(r.mapProxyToPolicies),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).
@@ -157,17 +157,17 @@ func (r *PolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 func SetupIndexes(ctx context.Context, indexer client.FieldIndexer) error {
-	if err := indexer.IndexField(ctx, &proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs); err != nil {
+	if err := indexer.IndexField(ctx, &praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs); err != nil {
 		return fmt.Errorf("index proxy policy refs: %w", err)
 	}
-	if err := indexer.IndexField(ctx, &proxyv1alpha1.Policy{}, IndexProgrammedBy, extractProgrammedBy); err != nil {
+	if err := indexer.IndexField(ctx, &praxisv1alpha1.Policy{}, IndexProgrammedBy, extractProgrammedBy); err != nil {
 		return fmt.Errorf("index policy programmedBy: %w", err)
 	}
 	return nil
 }
 
 func extractPolicyRefs(obj client.Object) []string {
-	proxy, ok := obj.(*proxyv1alpha1.Proxy)
+	proxy, ok := obj.(*praxisv1alpha1.Proxy)
 	if !ok {
 		return nil
 	}
@@ -179,7 +179,7 @@ func extractPolicyRefs(obj client.Object) []string {
 }
 
 func extractProgrammedBy(obj client.Object) []string {
-	policy, ok := obj.(*proxyv1alpha1.Policy)
+	policy, ok := obj.(*praxisv1alpha1.Policy)
 	if !ok {
 		return nil
 	}
@@ -187,7 +187,7 @@ func extractProgrammedBy(obj client.Object) []string {
 }
 
 func (r *PolicyReconciler) mapProxyToPolicies(ctx context.Context, obj client.Object) []reconcile.Request {
-	proxy, ok := obj.(*proxyv1alpha1.Proxy)
+	proxy, ok := obj.(*praxisv1alpha1.Proxy)
 	if !ok {
 		return nil
 	}

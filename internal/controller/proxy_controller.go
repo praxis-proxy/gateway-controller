@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 const (
@@ -92,7 +92,7 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, reconcileOutcome, error) {
 	logger := log.FromContext(ctx)
 
-	var proxy proxyv1alpha1.Proxy
+	var proxy praxisv1alpha1.Proxy
 	if err := r.Get(ctx, req.NamespacedName, &proxy); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, outcomeNotFound, nil
@@ -108,8 +108,8 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if validationErrs := validateProxySpec(&proxy.Spec); len(validationErrs) > 0 {
 		message := joinValidationErrors(validationErrs)
 		for _, conditionType := range []string{
-			proxyv1alpha1.ConditionTypeAccepted, proxyv1alpha1.ConditionTypeResolvedRefs,
-			proxyv1alpha1.ConditionTypeProgrammed, proxyv1alpha1.ConditionTypeReady,
+			praxisv1alpha1.ConditionTypeAccepted, praxisv1alpha1.ConditionTypeResolvedRefs,
+			praxisv1alpha1.ConditionTypeProgrammed, praxisv1alpha1.ConditionTypeReady,
 		} {
 			apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 				Type:               conditionType,
@@ -121,7 +121,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 		for i := range proxy.Status.Listeners {
 			apimeta.SetStatusCondition(&proxy.Status.Listeners[i].Conditions, metav1.Condition{
-				Type:               proxyv1alpha1.ConditionTypeProgrammed,
+				Type:               praxisv1alpha1.ConditionTypeProgrammed,
 				Status:             metav1.ConditionFalse,
 				Reason:             "ValidationError",
 				Message:            message,
@@ -134,7 +134,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, outcomeValidationError, nil
 	}
 	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-		Type:               proxyv1alpha1.ConditionTypeAccepted,
+		Type:               praxisv1alpha1.ConditionTypeAccepted,
 		Status:             metav1.ConditionTrue,
 		Reason:             "Valid",
 		Message:            "Proxy specification is valid",
@@ -159,14 +159,14 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		// condition before it reaches status.
 		message := truncateToRuneBoundary(err.Error(), maxConditionMessageLen)
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeAccepted,
+			Type:               praxisv1alpha1.ConditionTypeAccepted,
 			Status:             metav1.ConditionFalse,
 			Reason:             "ConfigRenderError",
 			Message:            message,
 			ObservedGeneration: proxy.Generation,
 		})
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+			Type:               praxisv1alpha1.ConditionTypeResolvedRefs,
 			Status:             metav1.ConditionFalse,
 			Reason:             "ConfigRenderError",
 			Message:            message,
@@ -189,7 +189,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// unresolved path requeues to poll for them.
 	if unresolved := r.resolveReferences(ctx, &proxy); len(unresolved) > 0 {
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+			Type:               praxisv1alpha1.ConditionTypeResolvedRefs,
 			Status:             metav1.ConditionFalse,
 			Reason:             "UnresolvedRefs",
 			Message:            truncateToRuneBoundary(strings.Join(unresolved, "; "), maxConditionMessageLen),
@@ -201,7 +201,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{RequeueAfter: unresolvedRefRequeueInterval}, outcomeUnresolvedRefs, nil
 	}
 	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-		Type:               proxyv1alpha1.ConditionTypeResolvedRefs,
+		Type:               praxisv1alpha1.ConditionTypeResolvedRefs,
 		Status:             metav1.ConditionTrue,
 		Reason:             "ResolvedRefs",
 		Message:            "All references resolved",
@@ -232,7 +232,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	if conflict := retainedFamilyConflict(&proxy, &existingSvc); conflict != nil {
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeProgrammed,
+			Type:               praxisv1alpha1.ConditionTypeProgrammed,
 			Status:             metav1.ConditionFalse,
 			Reason:             "ServiceFamilyConflict",
 			Message:            conflict.Error(),
@@ -269,7 +269,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// ones. DesiredRevision, set before the writes, records intent.
 	proxy.Status.PublishedRevision = revision
 	apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-		Type:               proxyv1alpha1.ConditionTypeProgrammed,
+		Type:               praxisv1alpha1.ConditionTypeProgrammed,
 		Status:             metav1.ConditionTrue,
 		Reason:             "ConfigPublished",
 		Message:            "Configuration rendered to ConfigMap",
@@ -303,7 +303,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 // are no longer referenced lose the entry, and a policy whose
 // ProgrammedBy becomes empty reports Programmed=False with reason
 // NotRendered.
-func (r *ProxyReconciler) reconcilePolicyProgrammedBy(ctx context.Context, proxy *proxyv1alpha1.Proxy, renderedPolicies map[types.NamespacedName]renderedPolicy) error {
+func (r *ProxyReconciler) reconcilePolicyProgrammedBy(ctx context.Context, proxy *praxisv1alpha1.Proxy, renderedPolicies map[types.NamespacedName]renderedPolicy) error {
 	proxyKey := client.ObjectKeyFromObject(proxy).String()
 
 	referencedSet := make(map[types.NamespacedName]bool, len(renderedPolicies))
@@ -313,7 +313,7 @@ func (r *ProxyReconciler) reconcilePolicyProgrammedBy(ctx context.Context, proxy
 
 	// The index finds every policy that still records this proxy,
 	// including ones in other namespaces the spec used to reference.
-	var tracked proxyv1alpha1.PolicyList
+	var tracked praxisv1alpha1.PolicyList
 	if err := r.List(ctx, &tracked, client.MatchingFields{IndexProgrammedBy: proxyKey}); err != nil {
 		return fmt.Errorf("list policies tracking proxy: %w", err)
 	}
@@ -345,7 +345,7 @@ func (r *ProxyReconciler) reconcilePolicyProgrammedBy(ctx context.Context, proxy
 // cluster was deleted after rendering resolved it, so there is nothing
 // to record.
 func (r *ProxyReconciler) recordProxyOnPolicy(ctx context.Context, nn types.NamespacedName, proxyKey string, rendered renderedPolicy) error {
-	policy := &proxyv1alpha1.Policy{}
+	policy := &praxisv1alpha1.Policy{}
 	if err := r.Get(ctx, nn, policy); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil
@@ -368,7 +368,7 @@ func (r *ProxyReconciler) recordProxyOnPolicy(ctx context.Context, nn types.Name
 	}
 
 	tracked := slices.Contains(policy.Status.ProgrammedBy, proxyKey)
-	cond := apimeta.FindStatusCondition(policy.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(policy.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if tracked && cond != nil && cond.Status == metav1.ConditionTrue &&
 		cond.ObservedGeneration == rendered.Generation {
 		return nil
@@ -384,7 +384,7 @@ func (r *ProxyReconciler) recordProxyOnPolicy(ctx context.Context, nn types.Name
 	// never the policy's current generation: the render and this write
 	// read the cache at different times, and a policy edit in between
 	// must not make status claim an unrendered generation.
-	setCondition(&policy.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed,
+	setCondition(&policy.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed,
 		metav1.ConditionTrue, "Rendered",
 		"Policy is rendered into published proxy configurations", rendered.Generation)
 	if err := r.Status().Patch(ctx, policy, patch); err != nil {
@@ -399,7 +399,7 @@ func (r *ProxyReconciler) recordProxyOnPolicy(ctx context.Context, nn types.Name
 // removeProxyFromPolicy drops the proxy key from the policy's
 // ProgrammedBy; a policy left with no proxies reports Programmed=False
 // with reason NotRendered.
-func (r *ProxyReconciler) removeProxyFromPolicy(ctx context.Context, policy *proxyv1alpha1.Policy, proxyKey string) error {
+func (r *ProxyReconciler) removeProxyFromPolicy(ctx context.Context, policy *praxisv1alpha1.Policy, proxyKey string) error {
 	remaining := slices.DeleteFunc(slices.Clone(policy.Status.ProgrammedBy),
 		func(entry string) bool { return entry == proxyKey })
 	if len(remaining) == len(policy.Status.ProgrammedBy) {
@@ -409,7 +409,7 @@ func (r *ProxyReconciler) removeProxyFromPolicy(ctx context.Context, policy *pro
 	patch := client.MergeFromWithOptions(policy.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	policy.Status.ProgrammedBy = remaining
 	if len(remaining) == 0 {
-		setCondition(&policy.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed,
+		setCondition(&policy.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed,
 			metav1.ConditionFalse, "NotRendered",
 			"Policy is not rendered into any published proxy configuration", policy.Generation)
 	}
@@ -432,7 +432,7 @@ func (r *ProxyReconciler) removeProxyFromPolicy(ctx context.Context, policy *pro
 // their documents are part of the rendered config. An empty return
 // means every reference resolves — trivially so for inline-only
 // proxies, which reference nothing.
-func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *proxyv1alpha1.Proxy) []string {
+func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1alpha1.Proxy) []string {
 	var unresolved []string
 	for i := range proxy.Spec.Listeners {
 		listener := &proxy.Spec.Listeners[i]
@@ -472,7 +472,7 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *proxyv1a
 	return unresolved
 }
 
-func configMapName(proxy *proxyv1alpha1.Proxy) string {
+func configMapName(proxy *praxisv1alpha1.Proxy) string {
 	return proxy.Name + "-config"
 }
 
@@ -482,7 +482,7 @@ func configMapName(proxy *proxyv1alpha1.Proxy) string {
 // where the object was never fetched) always pass. An existing object with
 // no controller owner, or one controlled by a different controller, yields
 // a conflict error and is never written.
-func ensureControlledBy(obj client.Object, proxy *proxyv1alpha1.Proxy, resource schema.GroupResource) error {
+func ensureControlledBy(obj client.Object, proxy *praxisv1alpha1.Proxy, resource schema.GroupResource) error {
 	created := obj.GetCreationTimestamp()
 	if created.IsZero() {
 		return nil
@@ -502,7 +502,7 @@ func ensureControlledBy(obj client.Object, proxy *proxyv1alpha1.Proxy, resource 
 // reconcileConfigMap publishes the live configuration at a stable name. Pods
 // mount the directory so Kubernetes' atomic projection updates reach Praxis's
 // config watcher without replacing the pod template.
-func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *proxyv1alpha1.Proxy, configData string) error {
+func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *praxisv1alpha1.Proxy, configData string) error {
 	desired := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      configMapName(proxy),
@@ -526,7 +526,7 @@ func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *proxyv1
 // startupRevisionAnnotation changes only for settings that Praxis cannot reload.
 const startupRevisionAnnotation = "praxis.io/startup-revision"
 
-func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *proxyv1alpha1.Proxy, revision string, primary corev1.IPFamily) error {
+func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxisv1alpha1.Proxy, revision string, primary corev1.IPFamily) error {
 	desired := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      proxy.Name,
@@ -562,7 +562,7 @@ const (
 	managedByValue = "gateway-controller"
 )
 
-func proxyLabels(proxy *proxyv1alpha1.Proxy) map[string]string {
+func proxyLabels(proxy *praxisv1alpha1.Proxy) map[string]string {
 	return map[string]string{
 		"app.kubernetes.io/name":     containerName,
 		"app.kubernetes.io/instance": proxy.Name,
@@ -594,7 +594,7 @@ func setManagedByLabel(obj metav1.Object) {
 // stored object on every reconcile and churn Deployment updates;
 // TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate simulates
 // the server's defaulting and fails if an unchanged reconcile writes.
-func buildPodTemplate(proxy *proxyv1alpha1.Proxy, revision string, primary corev1.IPFamily) corev1.PodTemplateSpec {
+func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision string, primary corev1.IPFamily) corev1.PodTemplateSpec {
 	volumes, mounts := buildVolumes(proxy)
 	gracePeriod := defaultTerminationGracePeriod
 	container := corev1.Container{
@@ -633,7 +633,7 @@ func buildPodTemplate(proxy *proxyv1alpha1.Proxy, revision string, primary corev
 	}
 }
 
-func buildVolumes(proxy *proxyv1alpha1.Proxy) ([]corev1.Volume, []corev1.VolumeMount) {
+func buildVolumes(proxy *praxisv1alpha1.Proxy) ([]corev1.Volume, []corev1.VolumeMount) {
 	// The API server defaults an unset ConfigMap or Secret volume
 	// defaultMode to 0644 on the stored template; emit it explicitly so
 	// an unchanged reconcile does not clear it and send a Deployment
@@ -689,7 +689,7 @@ func buildVolumes(proxy *proxyv1alpha1.Proxy) ([]corev1.Volume, []corev1.VolumeM
 // cases, so the wiring survives port renumbering; a replacement pod
 // therefore stays unready during startup until Praxis has bound the
 // listener and can accept traffic.
-func buildReadinessProbe(proxy *proxyv1alpha1.Proxy, primary corev1.IPFamily) *corev1.Probe {
+func buildReadinessProbe(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) *corev1.Probe {
 	if len(proxy.Spec.Listeners) == 0 {
 		return nil
 	}
@@ -718,7 +718,7 @@ func buildReadinessProbe(proxy *proxyv1alpha1.Proxy, primary corev1.IPFamily) *c
 	}
 }
 
-func buildContainerPorts(proxy *proxyv1alpha1.Proxy, primary corev1.IPFamily) []corev1.ContainerPort {
+func buildContainerPorts(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) []corev1.ContainerPort {
 	ports := make([]corev1.ContainerPort, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
 		ports = append(ports, corev1.ContainerPort{
@@ -740,7 +740,7 @@ func buildContainerPorts(proxy *proxyv1alpha1.Proxy, primary corev1.IPFamily) []
 	return ports
 }
 
-func buildEnvVars(proxy *proxyv1alpha1.Proxy) []corev1.EnvVar {
+func buildEnvVars(proxy *praxisv1alpha1.Proxy) []corev1.EnvVar {
 	if len(proxy.Spec.SecretEnv) == 0 {
 		return nil
 	}
@@ -759,7 +759,7 @@ func buildEnvVars(proxy *proxyv1alpha1.Proxy) []corev1.EnvVar {
 	return envVars
 }
 
-func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *proxyv1alpha1.Proxy) error {
+func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *praxisv1alpha1.Proxy) error {
 	desired := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      proxy.Name,
@@ -831,7 +831,7 @@ func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *proxyv1al
 // explicitly; single-family clusters reject it rather than publish a
 // Service half the listeners cannot accept. A proxy without listeners
 // keeps the explicit IPv4 default the controller has always published.
-func serviceIPFamilies(proxy *proxyv1alpha1.Proxy) ([]corev1.IPFamily, corev1.IPFamilyPolicy) {
+func serviceIPFamilies(proxy *praxisv1alpha1.Proxy) ([]corev1.IPFamily, corev1.IPFamilyPolicy) {
 	if len(proxy.Spec.Listeners) == 0 {
 		return []corev1.IPFamily{corev1.IPv4Protocol}, corev1.IPFamilyPolicySingleStack
 	}
@@ -865,7 +865,7 @@ func serviceIPFamilies(proxy *proxyv1alpha1.Proxy) ([]corev1.IPFamily, corev1.IP
 // before publishing configuration or workloads. A spec that leaves the
 // families for the cluster to choose accepts any allocation, and a
 // Service with no allocated families constrains nothing.
-func retainedFamilyConflict(proxy *proxyv1alpha1.Proxy, svc *corev1.Service) error {
+func retainedFamilyConflict(proxy *praxisv1alpha1.Proxy, svc *corev1.Service) error {
 	if len(svc.Spec.IPFamilies) == 0 {
 		return nil
 	}
@@ -944,14 +944,14 @@ func listenerBindFamilies(bind *string) (v4, v6 bool) {
 	}
 }
 
-func serviceType(proxy *proxyv1alpha1.Proxy) corev1.ServiceType {
+func serviceType(proxy *praxisv1alpha1.Proxy) corev1.ServiceType {
 	if proxy.Spec.Service != nil && proxy.Spec.Service.Type != nil {
 		return corev1.ServiceType(*proxy.Spec.Service.Type)
 	}
 	return corev1.ServiceTypeClusterIP
 }
 
-func buildServicePorts(proxy *proxyv1alpha1.Proxy) []corev1.ServicePort {
+func buildServicePorts(proxy *praxisv1alpha1.Proxy) []corev1.ServicePort {
 	ports := make([]corev1.ServicePort, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
 		ports = append(ports, corev1.ServicePort{
@@ -995,20 +995,20 @@ func retainNodePorts(ports []corev1.ServicePort, allocated map[string]int32) {
 	}
 }
 
-func buildListenerStatus(proxy *proxyv1alpha1.Proxy) []proxyv1alpha1.PraxisListenerStatus {
+func buildListenerStatus(proxy *praxisv1alpha1.Proxy) []praxisv1alpha1.PraxisListenerStatus {
 	existing := make(map[string][]metav1.Condition, len(proxy.Status.Listeners))
 	for _, ls := range proxy.Status.Listeners {
 		existing[ls.Name] = ls.Conditions
 	}
-	statuses := make([]proxyv1alpha1.PraxisListenerStatus, 0, len(proxy.Spec.Listeners))
+	statuses := make([]praxisv1alpha1.PraxisListenerStatus, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
-		ls := proxyv1alpha1.PraxisListenerStatus{
+		ls := praxisv1alpha1.PraxisListenerStatus{
 			Name:       listener.Name,
 			ChainOrder: listener.FilterChains,
 			Conditions: existing[listener.Name],
 		}
 		apimeta.SetStatusCondition(&ls.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeProgrammed,
+			Type:               praxisv1alpha1.ConditionTypeProgrammed,
 			Status:             metav1.ConditionTrue,
 			Reason:             "Programmed",
 			Message:            fmt.Sprintf("Listener %q programmed", listener.Name),
@@ -1019,7 +1019,7 @@ func buildListenerStatus(proxy *proxyv1alpha1.Proxy) []proxyv1alpha1.PraxisListe
 	return statuses
 }
 
-func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1alpha1.Proxy) error {
+func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *praxisv1alpha1.Proxy) error {
 	var deploy appsv1.Deployment
 	if err := r.Get(ctx, client.ObjectKeyFromObject(proxy), &deploy); err != nil {
 		if !apierrors.IsNotFound(err) {
@@ -1027,7 +1027,7 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 		}
 		proxy.Status.ServingReplicas = 0
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeReady,
+			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
 			Reason:             "NoReadyReplicas",
 			Message:            "Deployment not found",
@@ -1055,7 +1055,7 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 	switch {
 	case rolloutComplete:
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeReady,
+			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionTrue,
 			Reason:             "DeploymentReady",
 			Message:            fmt.Sprintf("%d/%d replicas ready", deploy.Status.ReadyReplicas, desired),
@@ -1063,7 +1063,7 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 		})
 	case deploy.Status.ReadyReplicas == 0:
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeReady,
+			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
 			Reason:             "NoReadyReplicas",
 			Message:            fmt.Sprintf("0/%d replicas ready", desired),
@@ -1071,7 +1071,7 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 		})
 	default:
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
-			Type:               proxyv1alpha1.ConditionTypeReady,
+			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
 			Reason:             "RollingOut",
 			Message:            fmt.Sprintf("%d/%d updated, %d/%d ready", deploy.Status.UpdatedReplicas, desired, deploy.Status.ReadyReplicas, desired),
@@ -1083,11 +1083,11 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *proxyv1a
 
 func (r *ProxyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&proxyv1alpha1.Proxy{}, builder.WithPredicates(ignoreStatusOnlyProxyUpdates())).
+		For(&praxisv1alpha1.Proxy{}, builder.WithPredicates(ignoreStatusOnlyProxyUpdates())).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
-		Watches(&proxyv1alpha1.Policy{}, &handler.Funcs{
+		Watches(&praxisv1alpha1.Policy{}, &handler.Funcs{
 			CreateFunc: r.enqueuePolicyCreateProxies,
 			UpdateFunc: r.enqueuePolicyUpdateProxies,
 			DeleteFunc: r.enqueuePolicyDeleteProxies,
@@ -1104,8 +1104,8 @@ func (r *ProxyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func ignoreStatusOnlyProxyUpdates() predicate.Predicate {
 	return predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			oldProxy, oldOK := e.ObjectOld.(*proxyv1alpha1.Proxy)
-			newProxy, newOK := e.ObjectNew.(*proxyv1alpha1.Proxy)
+			oldProxy, oldOK := e.ObjectOld.(*praxisv1alpha1.Proxy)
+			newProxy, newOK := e.ObjectNew.(*praxisv1alpha1.Proxy)
 			if !oldOK || !newOK {
 				return true
 			}
@@ -1128,7 +1128,7 @@ func ignoreStatusOnlyProxyUpdates() predicate.Predicate {
 // fields every write touches zeroed. This runs on every Proxy update
 // event the informer delivers, so it compares metadata in place
 // rather than deep-copying the object to clear its status.
-func statusOnlyProxyUpdate(oldProxy, newProxy *proxyv1alpha1.Proxy) bool {
+func statusOnlyProxyUpdate(oldProxy, newProxy *praxisv1alpha1.Proxy) bool {
 	if oldProxy.Generation != newProxy.Generation {
 		return false
 	}
@@ -1149,7 +1149,7 @@ func statusOnlyProxyUpdate(oldProxy, newProxy *proxyv1alpha1.Proxy) bool {
 // mapping picks up proxies referencing a policy that did not exist
 // when they last rendered.
 func (r *ProxyReconciler) enqueuePolicyCreateProxies(ctx context.Context, e event.CreateEvent, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
-	policy, ok := e.Object.(*proxyv1alpha1.Policy)
+	policy, ok := e.Object.(*praxisv1alpha1.Policy)
 	if !ok {
 		return
 	}
@@ -1170,7 +1170,7 @@ func (r *ProxyReconciler) enqueuePolicyCreateProxies(ctx context.Context, e even
 // a single reconcile that sees only the replacement. IndexPolicyRef
 // indexes Proxy objects, so it still resolves once the Policy is gone.
 func (r *ProxyReconciler) enqueuePolicyDeleteProxies(ctx context.Context, e event.DeleteEvent, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
-	policy, ok := e.Object.(*proxyv1alpha1.Policy)
+	policy, ok := e.Object.(*praxisv1alpha1.Policy)
 	if !ok {
 		return
 	}
@@ -1182,8 +1182,8 @@ func (r *ProxyReconciler) enqueuePolicyDeleteProxies(ctx context.Context, e even
 // enqueuePolicyUpdateProxies maps a Policy update event to the proxies
 // that must reconcile because of it.
 func (r *ProxyReconciler) enqueuePolicyUpdateProxies(ctx context.Context, e event.UpdateEvent, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) {
-	oldPolicy, oldOK := e.ObjectOld.(*proxyv1alpha1.Policy)
-	newPolicy, newOK := e.ObjectNew.(*proxyv1alpha1.Policy)
+	oldPolicy, oldOK := e.ObjectOld.(*praxisv1alpha1.Policy)
+	newPolicy, newOK := e.ObjectNew.(*praxisv1alpha1.Policy)
 	if !oldOK || !newOK {
 		return
 	}
@@ -1208,7 +1208,7 @@ func (r *ProxyReconciler) enqueuePolicyUpdateProxies(ctx context.Context, e even
 // One informer update can combine a spec change with a membership
 // change, so the branches are evaluated independently. A proxy can
 // land in both sets; the workqueue deduplicates identical requests.
-func (r *ProxyReconciler) mapPolicyUpdateToProxies(ctx context.Context, oldPolicy, newPolicy *proxyv1alpha1.Policy) []reconcile.Request {
+func (r *ProxyReconciler) mapPolicyUpdateToProxies(ctx context.Context, oldPolicy, newPolicy *praxisv1alpha1.Policy) []reconcile.Request {
 	var requests []reconcile.Request
 	if newPolicy.Generation != oldPolicy.Generation {
 		requests = append(requests, r.referencingProxies(ctx, newPolicy)...)
@@ -1223,9 +1223,9 @@ func (r *ProxyReconciler) mapPolicyUpdateToProxies(ctx context.Context, oldPolic
 
 // referencingProxies returns a request for every proxy whose filter
 // chains currently reference the policy.
-func (r *ProxyReconciler) referencingProxies(ctx context.Context, policy *proxyv1alpha1.Policy) []reconcile.Request {
+func (r *ProxyReconciler) referencingProxies(ctx context.Context, policy *praxisv1alpha1.Policy) []reconcile.Request {
 	policyKey := client.ObjectKeyFromObject(policy).String()
-	var proxies proxyv1alpha1.ProxyList
+	var proxies praxisv1alpha1.ProxyList
 	if err := r.List(ctx, &proxies, client.MatchingFields{IndexPolicyRef: policyKey}); err != nil {
 		log.FromContext(ctx).Error(err, "list proxies referencing policy", "policy", policyKey)
 		return nil

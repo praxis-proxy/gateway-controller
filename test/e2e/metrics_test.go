@@ -21,7 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 var _ = Describe("Manager metrics endpoint", func() {
@@ -59,26 +59,26 @@ var _ = Describe("Manager metrics endpoint", func() {
 		// A proxy whose TLS certificate Secret does not exist starts
 		// the unresolved-reference poll: a reconcile outcome only the
 		// custom metrics report, with no runtime rollout to wait for.
-		proxy := &proxyv1alpha1.Proxy{
+		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "metrics-unresolved-",
 				Namespace:    "default",
 			},
-			Spec: proxyv1alpha1.ProxySpec{
+			Spec: praxisv1alpha1.ProxySpec{
 				Image: "ghcr.io/praxis-proxy/praxis:latest",
-				FilterChains: []proxyv1alpha1.ProxyFilterChain{{
+				FilterChains: []praxisv1alpha1.ProxyFilterChain{{
 					Name: "main",
-					Filters: []proxyv1alpha1.PraxisFilterEntry{{
+					Filters: []praxisv1alpha1.PraxisFilterEntry{{
 						Name:         "rl",
-						InlineFilter: &proxyv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
+						InlineFilter: &praxisv1alpha1.PraxisInlineFilter{Type: "rate_limit"},
 					}},
 				}},
-				Listeners: []proxyv1alpha1.PraxisListener{{
+				Listeners: []praxisv1alpha1.PraxisListener{{
 					Name:         "http",
 					Port:         8080,
 					FilterChains: []string{"main"},
-					TLS: &proxyv1alpha1.PraxisListenerTLS{
-						CertificateRef: proxyv1alpha1.PraxisLocalReference{
+					TLS: &praxisv1alpha1.PraxisListenerTLS{
+						CertificateRef: praxisv1alpha1.PraxisLocalReference{
 							Name: "metrics-e2e-missing-cert",
 						},
 					},

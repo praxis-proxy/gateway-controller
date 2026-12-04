@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	aigatewayv1alpha1 "github.com/praxis-proxy/gateway-controller/api/aigateway/v1alpha1"
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // findRepoRoot walks up the directory tree from the working directory to find
@@ -65,7 +65,7 @@ func NewScheme(tb testing.TB) *k8sruntime.Scheme {
 	scheme := k8sruntime.NewScheme()
 	for _, add := range []func(*k8sruntime.Scheme) error{
 		clientgoscheme.AddToScheme,
-		proxyv1alpha1.AddToScheme,
+		praxisv1alpha1.AddToScheme,
 		aigatewayv1alpha1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {

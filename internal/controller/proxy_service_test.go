@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 func TestServiceIPFamilies(t *testing.T) {
@@ -94,7 +94,7 @@ func TestServiceIPFamilies(t *testing.T) {
 			proxy := guardTestProxy()
 			proxy.Spec.Listeners = nil
 			for i, b := range tt.binds {
-				proxy.Spec.Listeners = append(proxy.Spec.Listeners, proxyv1alpha1.PraxisListener{
+				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
 					Name: fmt.Sprintf("l%d", i), Port: 8080, BindAddress: b, FilterChains: []string{"chain"},
 				})
 			}
@@ -149,7 +149,7 @@ func TestReconcileService_IPFamilies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			proxy := guardTestProxy()
-			proxy.Spec.Listeners = []proxyv1alpha1.PraxisListener{{
+			proxy.Spec.Listeners = []praxisv1alpha1.PraxisListener{{
 				Name: "http", Port: 8080, BindAddress: tt.bind, FilterChains: []string{"chain"},
 			}}
 			scheme := proxyTestScheme(t)
@@ -268,7 +268,7 @@ func TestRetainedFamilyConflict(t *testing.T) {
 			proxy := guardTestProxy()
 			proxy.Spec.Listeners = nil
 			for i, b := range tt.binds {
-				proxy.Spec.Listeners = append(proxy.Spec.Listeners, proxyv1alpha1.PraxisListener{
+				proxy.Spec.Listeners = append(proxy.Spec.Listeners, praxisv1alpha1.PraxisListener{
 					Name: fmt.Sprintf("l%d", i), Port: 8080, BindAddress: b, FilterChains: []string{"chain"},
 				})
 			}
@@ -316,7 +316,7 @@ func TestReconcileProxy_ServiceFamilyConflict(t *testing.T) {
 		Spec: corev1.ServiceSpec{IPFamilies: []corev1.IPFamily{corev1.IPv6Protocol}},
 	}
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy, svc).Build()
 	r := &ProxyReconciler{Client: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
@@ -328,11 +328,11 @@ func TestReconcileProxy_ServiceFamilyConflict(t *testing.T) {
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
 		t.Fatalf("reconcile proxy: %v", err)
 	}
-	got := &proxyv1alpha1.Proxy{}
+	got := &praxisv1alpha1.Proxy{}
 	if err := cl.Get(ctx, key, got); err != nil {
 		t.Fatalf("get proxy: %v", err)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "ServiceFamilyConflict" {
 		t.Fatalf("Programmed condition = %+v, want False/ServiceFamilyConflict", cond)
 	}
@@ -364,11 +364,11 @@ func TestReconcileProxy_ServiceFamilyConflict(t *testing.T) {
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
 		t.Fatalf("reconcile proxy after the compatible change: %v", err)
 	}
-	got = &proxyv1alpha1.Proxy{}
+	got = &praxisv1alpha1.Proxy{}
 	if err := cl.Get(ctx, key, got); err != nil {
 		t.Fatalf("get proxy after the compatible change: %v", err)
 	}
-	cond = apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+	cond = apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Fatalf("Programmed condition = %+v, want True after the compatible change", cond)
 	}
@@ -397,12 +397,12 @@ func TestReconcileProxy_MixedBindsReconcileIdempotently(t *testing.T) {
 
 	v4Bind, v6Bind := "0.0.0.0", "fd00::1"
 	proxy := guardTestProxy()
-	proxy.Spec.Listeners = []proxyv1alpha1.PraxisListener{
+	proxy.Spec.Listeners = []praxisv1alpha1.PraxisListener{
 		{Name: "http", Port: 8080, BindAddress: &v4Bind, FilterChains: []string{"main"}},
 		{Name: "http6", Port: 8081, BindAddress: &v6Bind, FilterChains: []string{"main"}},
 	}
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy).Build()
 	r := &ProxyReconciler{Client: cl, Scheme: scheme}
 	key := client.ObjectKeyFromObject(proxy)
@@ -411,11 +411,11 @@ func TestReconcileProxy_MixedBindsReconcileIdempotently(t *testing.T) {
 		if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
 			t.Fatalf("reconcile %d: %v", reconcile, err)
 		}
-		got := &proxyv1alpha1.Proxy{}
+		got := &praxisv1alpha1.Proxy{}
 		if err := cl.Get(ctx, key, got); err != nil {
 			t.Fatalf("get proxy after reconcile %d: %v", reconcile, err)
 		}
-		cond := apimeta.FindStatusCondition(got.Status.Conditions, proxyv1alpha1.ConditionTypeProgrammed)
+		cond := apimeta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeProgrammed)
 		if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "ConfigPublished" {
 			t.Fatalf("reconcile %d: Programmed condition = %+v, want True/ConfigPublished (the spec still requests the families the Service allocated)", reconcile, cond)
 		}
@@ -446,9 +446,9 @@ func TestReconcileService_RetainsAllocatedNodePorts(t *testing.T) {
 	ctx := context.Background()
 	scheme := proxyTestScheme(t)
 
-	nodePortType := proxyv1alpha1.ServiceType(corev1.ServiceTypeNodePort)
+	nodePortType := praxisv1alpha1.ServiceType(corev1.ServiceTypeNodePort)
 	proxy := guardTestProxy()
-	proxy.Spec.Service = &proxyv1alpha1.ProxyService{Type: &nodePortType}
+	proxy.Spec.Service = &praxisv1alpha1.ProxyService{Type: &nodePortType}
 	svc := nodePortServiceFor(proxy, 31234)
 
 	var serviceUpdates atomic.Int32
@@ -518,7 +518,7 @@ func TestReconcileService_ClearsNodePortsWhenLeavingNodePortType(t *testing.T) {
 // nodePortServiceFor builds the Service the cluster holds for a proxy
 // whose single listener has an allocated node port: controller-owned,
 // NodePort type, and the exact form reconcileService produces.
-func nodePortServiceFor(proxy *proxyv1alpha1.Proxy, nodePort int32) *corev1.Service {
+func nodePortServiceFor(proxy *praxisv1alpha1.Proxy, nodePort int32) *corev1.Service {
 	singleStack := corev1.IPFamilyPolicySingleStack
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
@@ -549,7 +549,7 @@ func nodePortServiceFor(proxy *proxyv1alpha1.Proxy, nodePort int32) *corev1.Serv
 	}
 }
 
-func storedNodePort(t *testing.T, cl client.Client, proxy *proxyv1alpha1.Proxy) int32 {
+func storedNodePort(t *testing.T, cl client.Client, proxy *praxisv1alpha1.Proxy) int32 {
 	t.Helper()
 	svc := &corev1.Service{}
 	if err := cl.Get(context.Background(), client.ObjectKeyFromObject(proxy), svc); err != nil {

@@ -8,7 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 func TestUpdateReadyStatus_DesiredWorkload(t *testing.T) {
@@ -41,7 +41,7 @@ func TestUpdateReadyStatus_DesiredWorkload(t *testing.T) {
 			if err := r.updateReadyStatus(context.Background(), proxy); err != nil {
 				t.Fatal(err)
 			}
-			condition := meta.FindStatusCondition(proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady)
+			condition := meta.FindStatusCondition(proxy.Status.Conditions, praxisv1alpha1.ConditionTypeReady)
 			want := metav1.ConditionFalse
 			if current {
 				want = metav1.ConditionTrue
@@ -75,7 +75,7 @@ func TestUpdateReadyStatus_StaleScale(t *testing.T) {
 	if err := r.updateReadyStatus(context.Background(), proxy); err != nil {
 		t.Fatal(err)
 	}
-	condition := meta.FindStatusCondition(proxy.Status.Conditions, proxyv1alpha1.ConditionTypeReady)
+	condition := meta.FindStatusCondition(proxy.Status.Conditions, praxisv1alpha1.ConditionTypeReady)
 	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != "RollingOut" {
 		t.Errorf("Ready = %+v, want False/RollingOut for desired scale", condition)
 	}

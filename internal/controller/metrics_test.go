@@ -33,7 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	proxyv1alpha1 "github.com/praxis-proxy/gateway-controller/api/proxy/v1alpha1"
+	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
 )
 
 // newTestMetrics builds a recorder on a private registry.
@@ -209,21 +209,21 @@ func TestReconcileProxyRecordsOutcomeMetrics(t *testing.T) {
 
 	pending := guardTestProxy()
 	pending.Name, pending.UID = "pending", "pending-uid"
-	pending.Spec.Listeners[0].TLS = &proxyv1alpha1.PraxisListenerTLS{
-		CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "gw-cert"},
+	pending.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
+		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-cert"},
 	}
 
 	gone := guardTestProxy()
 	gone.Name, gone.UID = "gone", "gone-uid"
-	gone.Spec.Listeners[0].TLS = &proxyv1alpha1.PraxisListenerTLS{
-		CertificateRef: proxyv1alpha1.PraxisLocalReference{Name: "gw-cert"},
+	gone.Spec.Listeners[0].TLS = &praxisv1alpha1.PraxisListenerTLS{
+		CertificateRef: praxisv1alpha1.PraxisLocalReference{Name: "gw-cert"},
 	}
 
 	healthy := guardTestProxy()
 	healthy.Name, healthy.UID = "healthy", "healthy-uid"
 
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(invalid, renderErr, pending, gone, healthy).
 		Build()
 	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
@@ -306,7 +306,7 @@ func TestReconcileProxyRecordsPublicationFailures(t *testing.T) {
 	rec := newTestMetrics()
 
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(guardTestProxy(), unownedConfigMap()).
 		Build()
 	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
@@ -348,8 +348,8 @@ func TestReconcilePolicyRecordsOutcomeMetrics(t *testing.T) {
 	validDoc.Spec.Document = "engine_settings:\n  log_level: info\n"
 
 	cl := proxyTestClientBuilder(scheme).
-		WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
-		WithStatusSubresource(&proxyv1alpha1.Policy{}).
+		WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+		WithStatusSubresource(&praxisv1alpha1.Policy{}).
 		WithObjects(invalidDoc, validDoc).
 		Build()
 	r := &PolicyReconciler{Client: cl, Scheme: scheme, metrics: rec}
@@ -387,7 +387,7 @@ func TestReconcilePolicyCountsConflictOnStaleStatusPatch(t *testing.T) {
 	policy := programmedByTestPolicy("default", 1)
 	policy.Spec.Document = "engine_settings:\n  log_level: info\n"
 	policy.Status.Conditions = []metav1.Condition{{
-		Type:               proxyv1alpha1.ConditionTypeAccepted,
+		Type:               praxisv1alpha1.ConditionTypeAccepted,
 		Status:             metav1.ConditionFalse,
 		Reason:             "InvalidDocument",
 		ObservedGeneration: 1,
@@ -397,8 +397,8 @@ func TestReconcilePolicyCountsConflictOnStaleStatusPatch(t *testing.T) {
 	rec := newTestMetrics()
 	injected := false
 	cl := proxyTestClientBuilder(scheme).
-		WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
-		WithStatusSubresource(&proxyv1alpha1.Policy{}).
+		WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+		WithStatusSubresource(&praxisv1alpha1.Policy{}).
 		WithObjects(policy).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string,
@@ -450,14 +450,14 @@ func TestRecordProxyOnPolicyCountsConflictOnStaleStatusPatch(t *testing.T) {
 	rec := newTestMetrics()
 	injected := false
 	cl := proxyTestClientBuilder(scheme).
-		WithIndex(&proxyv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
-		WithStatusSubresource(&proxyv1alpha1.Policy{}).
+		WithIndex(&praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs).
+		WithStatusSubresource(&praxisv1alpha1.Policy{}).
 		WithObjects(policy).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string,
 				obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption,
 			) error {
-				if p, ok := obj.(*proxyv1alpha1.Policy); ok && !injected {
+				if p, ok := obj.(*praxisv1alpha1.Policy); ok && !injected {
 					injected = true
 					policyReconciler := &PolicyReconciler{Client: c, Scheme: scheme, metrics: rec}
 					if _, err := policyReconciler.Reconcile(ctx, ctrl.Request{
@@ -508,7 +508,7 @@ func TestReconcileProxyRecordsServiceFamilyConflict(t *testing.T) {
 		Spec: corev1.ServiceSpec{IPFamilies: []corev1.IPFamily{corev1.IPv6Protocol}},
 	}
 	cl := proxyTestClientBuilder(scheme).
-		WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+		WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 		WithObjects(proxy, svc).Build()
 	r := &ProxyReconciler{Client: cl, Scheme: scheme, metrics: rec}
 
@@ -567,7 +567,7 @@ func TestReconcileProxyRecordsPublicationFailureStages(t *testing.T) {
 			rec := newTestMetrics()
 
 			cl := proxyTestClientBuilder(scheme).
-				WithStatusSubresource(&proxyv1alpha1.Proxy{}).
+				WithStatusSubresource(&praxisv1alpha1.Proxy{}).
 				WithObjects(guardTestProxy()).
 				WithInterceptorFuncs(interceptor.Funcs{Create: tc.failing}).
 				Build()
