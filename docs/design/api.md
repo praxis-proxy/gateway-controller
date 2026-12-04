@@ -10,7 +10,7 @@ defines which capabilities are included in the first version.
 
 ## 1. What this proposes, in one breath
 
-A small set of Kubernetes CRDs in group aigateway.praxis.io/v1alpha1 that let operators declare a fronted AI estate in AI-domain nouns (tenant, gateway, model, model provider, MCP server, agent) and AI-domain governance (auth, guardrails, rate limiting, observability, credentials) — composed through inheritance (baseRef → shared *Config), extension references (extRef → connectors for non-standard cases), generation templates (editable, code-decoupled scaffolds the controller renders the low-level resources from), and an opinionated facade over the core proxy (the AI-Gateway controller generates and owns the backing Proxy — which carries its filter chains inline — with a mutually-exclusive proxyRef escape hatch). No proxy, listener, route, filter, APL document, Gateway API object, or GEP-713 targetRef is ever surfaced to the operator.
+A small set of Kubernetes CRDs in group aigateway.praxis.io/v1alpha1 that let operators declare a fronted AI estate in AI-domain nouns (tenant, gateway, model, model provider, MCP publication, MCP provider, agent) and AI-domain governance (auth, guardrails, rate limiting, observability, credentials). The controller uses inheritance (`baseRef`), extension references (`extRef`), and generation templates to render the backing Proxy. `proxyRef` is the mutually exclusive escape hatch. The CRDs do not model proxies, listeners, routes, filters, APL documents, or Gateway API objects. For MCP tool authorization, §5.5 explores passing native policy through to Praxis without modeling it in the CRDs.
 
 ## 2. Design principles (the "sweet spot")
 
@@ -45,7 +45,7 @@ The AI-Gateway CRDs are split so these personas own disjoint resources:
 |Persona|Owns (creates/edits)|Never touches|
 |---|---|---|
 |Provider Admin (platform ops; grid-admin)|Tenant (onboards it), AIGatewayConfig (fleet-wide safe defaults), the tenant's AIGateway instance(s), provider-credential operations|Core Proxy RBAC can differ/be withheld|
-|Tenant Admin (customer platform team)|within their tenant: Model, ModelProvider (which credentials their tenant may use), MCPServer, Agent, tenant-scoped limits/guardrails, their Tenant's `authorizedCredentials` list|Other tenants' resources; cluster-wide config|
+|Tenant Admin (customer platform team)|within their tenant: Model, ModelProvider (which credentials their tenant may use), MCPProvider, MCP, Agent, tenant-scoped limits/guardrails, their Tenant's `authorizedCredentials` list|Other tenants' resources; cluster-wide config|
 |Tenant User (developer/app/agent)|nothing in the control plane; authenticates to the gateway at the edge|Provider credentials (never handled)|
 |Security engineer|org-level auth/guardrail base configs, revocation/kill-switch, audit config|—|
 
@@ -62,7 +62,7 @@ Model's `spec.publishedName` is also immutable. Updates attempting to change eit
 field must be rejected; changing Tenant ownership or the published model name
 requires deleting and recreating the resource.
 
-Tenant, AIGateway, ModelProvider, and Model use the shared `status.conditions`
+Tenant, AIGateway, ModelProvider, Model, MCPProvider, and MCP use the shared `status.conditions`
 `Ready` contract defined in the [v1alpha1 design](api-v1alpha1.md#status-and-readiness).
 
 ```mermaid
@@ -75,13 +75,15 @@ flowchart TB
     subgraph tenantResources["Tenant Admin creates these within the tenant"]
         model["Model<br/>(+Config)"]
         modelProvider["ModelProvider<br/>(+Config)"]
-        mcpServer["MCPServer"]
+        mcp["MCP (tool publication)"]
+        mcpProvider["MCPProvider (backend and discovery)"]
         agent["Agent"]
     end
 
     gateway --> model
-    gateway --> modelProvider
-    gateway --> mcpServer
+    model -->|providerRef| modelProvider
+    gateway -->|"publishes at /mcp"| mcp
+    mcp -->|"providers[].providerRef"| mcpProvider
     gateway --> agent
 ```
 
@@ -223,7 +225,7 @@ spec:
   # proxyRef: { name: team-alpha-proxy }               # ESCAPE HATCH (facade): bring your own Proxy
 ```
 
-Gateway governance applies to inference and MCP processing on the shared listener. Model, MCPServer and Agent governance adds resource-specific controls. Capability-specific governance overrides and multiple endpoints per gateway are deferred. Each AIGateway owns one Proxy.
+Gateway governance applies to inference and MCP processing on the shared listener. Model, MCP and Agent governance adds resource-specific controls. Capability-specific governance overrides and multiple endpoints per gateway are deferred. Each AIGateway owns one Proxy.
 
 `spec.endpoint` supplies the shared port and optional TLS configuration. After inheritance, the effective gateway configuration requires an endpoint with a port and at least one capability (`spec.inference` or `spec.mcp`). Omitting a capability disables it; `mcp: {}` enables MCP. Under `inference`, individual API stanzas such as `chatCompletions` and `responses` must be explicitly selected; an empty stanza selects that API, and an inference block with no selected API is invalid. Selected inference APIs and HTTP-based MCP share one listener, with generated request method/path dispatch. The broader proposal also illustrates `inference.messages`; its inclusion does not expand v1alpha1 scope. Non-canonical inference formats are normalised before governance (§2, principle #4).
 
@@ -315,7 +317,7 @@ over the identity established by gateway authentication. The `claim` map contain
 verified identity claims. The example below checks group membership using the
 same field shape as the v1alpha1 design.
 
-A Model declares its owning tenant with tenantRef and lives in that tenant's namespace. That tenant membership — not any Model→AIGateway reference — is how a model binds to a gateway: there is no gatewayRef, because a Model is served by its tenant's AIGateway(s) (the same holds for MCPServer and Agent; a ModelProvider is a backend pulled in via a Model's providerRef and rides along with whichever gateway serves that model). With the 3.7 one-gateway-per-tenant common case this is unambiguous; selecting a specific gateway when a tenant runs several is open question §13.4.
+A Model declares its owning tenant with tenantRef and lives in that tenant's namespace. There is no gatewayRef: its tenant's inference-enabled gateways serve it and use the backend referenced by its providerRef. MCP publication likewise follows tenant membership, subject to the gateway eligibility rule in §5.5. Agent exposure also follows tenant membership. With the 3.7 one-gateway-per-tenant common case this is unambiguous; selecting a specific gateway when a tenant runs several is open question §13.4.
 
 Token limits are an ordered list of identity-keyed rules — a budget is a property of the (subject, model) pair, not of the model alone, so the same model can grant different budgets to different subjects (this is what lets many MaaS subscriptions map onto one model — §9.1). Each rule carries one or more windowed budgets (e.g. an hourly and a daily limit). Rules are evaluated first-match-wins (ordered evaluation within one list, not a cross-resource merge); a trailing catch-all can deny to yield the "authorised-but-no-quota → 429" behaviour. Each match resolves against the identity established by governance.authentication. The full tokenomics surface (estimation, token-type weights, org/team/user hierarchy) is §6.1; the shorthand below is the common case.
 
@@ -356,21 +358,57 @@ spec:
           deny: true                                    # → 429 (the gateway-default-deny analog)
 ```
 
-### 5.5 MCPServer and Agent — agentic endpoints (UC6)
+### 5.5 MCP publication and Agent routing (UC6)
 
-Registered and governed identically to models; MCP gets tool discovery/federation brokering, A2A gets agent routing. Governance is inline, reuse via baseRef, exotic connectors via extRef.
+`MCPProvider` and `MCP` separate backend registration from publication, as `ModelProvider` and `Model` do for inference. An `MCPProvider` configures how to reach a backend. Only a referencing `MCP` makes its tools available to clients.
+
+See the [worked MCP aggregation example](mcp.md) for broker discovery, separate tool-call credentials, and per-user discovery with token passthrough.
+
+- **Registration:** An `MCPProvider` registers a backend connection. A background discovery credential is optional: the broker can list tools anonymously if the backend permits it. A per-user provider does not need a background fetch to succeed before it can be published. Registration alone adds nothing to a client's `tools/list` and creates no client route.
+- **Gateway eligibility:** Automatic MCP configuration applies only to MCP-enabled `AIGateway` instances in the tenant whose Proxy the controller manages. A gateway using `spec.proxyRef` is excluded: the controller neither writes provider settings nor publishes tools on the external Proxy. It does not count that gateway toward `MCP` publication readiness.
+  **Important PR discussion:** Should `spec.proxyRef` opt a gateway out of automatic MCP publication and readiness accounting? This proposal says yes to preserve the external Proxy owner's control of its configuration.
+- **Provider readiness:** `MCPProvider` reports `Ready=True` when its required references resolve and the controller has written valid configuration for the discovery broker and any backend settings each applicable `AIGateway` needs for later routing. A referenced Secret that does not exist blocks readiness. No `MCP` publication, backend reachability check, or successful `tools/list` is required. Provider readiness does not mean a client route exists.
+- **Provider before gateway:** If the tenant has no eligible gateway, the provider can still be ready once its references resolve and the broker configuration is written. When a gateway becomes eligible, the controller writes the tenant's provider settings there. These settings do not publish tools or create client routes; that requires a referencing `MCP`.
+- **Publication:** Like `Model`, an `MCP` references its owning `Tenant` through `spec.tenantRef`, not a gateway, and lists provider mappings under `spec.providers`. In v1alpha1 the list must contain exactly one `providerRef`, to an `MCPProvider` in the same namespace and tenant. The `MCP` publishes that provider on every eligible gateway in the tenant. Enabling `/mcp` alone does not publish any provider.
+- **Provider reference:** The reference in `providers` is immutable after creation. To publish a different provider, create a separately named `MCP` and configure its access deliberately.
+- **Endpoint changes:** The provider owner can update the backend endpoint on the same `MCPProvider`. Reconciliation updates the backend configuration without replacing the referencing `MCP` resources. Permission to edit the endpoint therefore includes authority to choose where subsequent calls are sent.
+- **Unpublication:** When an `MCP` is deleted, reconciliation removes its tools and routes from the generated configuration. Each gateway stops listing and routing those tools through that publication when Praxis loads the updated configuration. The `MCPProvider`, its backend configuration, and other publications remain in place.
+- **Missing provider:** An `MCP` may be created before its `MCPProvider`. While the reference is unresolved, the `MCP` reports `Ready=False`, reason `DependencyNotReady`, with a message naming the missing provider. The generated configuration includes no tools or routes for that publication. If the provider is deleted after publication, the `MCP` remains and the same withdrawal rule applies: reconciliation removes its tools and routes from configuration, and withdrawal takes effect on each gateway when Praxis loads the update. When the reference resolves to a ready provider in the same tenant, the controller re-evaluates publication without requiring the `MCP` to be reapplied.
+- **No eligible gateway:** Even with a ready provider, an `MCP` remains unpublished if its tenant has no controller-managed MCP-enabled gateway, including when all MCP-enabled gateways use `spec.proxyRef`. It reports `Ready=False`, reason `DependencyNotReady`, with a message explaining that no eligible gateway exists. When a gateway becomes eligible, publication is reconciled without reapplying the `MCP`.
+- **Publication readiness:** `MCP` reports `Ready=True` when the controller has written the current publication into the Praxis configuration for every eligible gateway. It does not verify that Praxis has loaded those files or is serving requests. If the publication is configured on only some gateways, keep their configuration in place, report `Ready=False`, and name the gateways still missing the configuration.
+- **Client endpoint:** Clients list and call tools through the `AIGateway`'s `/mcp` endpoint. Server routing means the gateway sends a call to the backend that owns the published tool. Publishing an `MCP` does not create a separate client URL for that server.
+- **Publication scope:** An `MCP` publishes the provider, not a hand-picked subset of its tools. Defining a curated catalog independently of caller permissions is a separate virtual MCP server feature, outside this proposal.
+- **Prefix ownership:** Only `MCP` specifies `prefix`. Its author can add or change the prefix in place to resolve a collision. Once the change takes effect, clients must use the new public names. Any native policy that matches the old names must also be updated. The broker keeps each provider's original tool names, so two provider catalogs may both contain `search`.
+- **Tool names and routing:** For broker-discovered tools, `prefix` is optional and defaults to no prefix. For per-user discovery, the `MCP` **must set a nonempty `prefix`**. Without it, the gateway cannot identify the backend for a user-specific tool from the shared catalog. The `MCP` stays unpublished with `Ready=False`; it contributes neither tools nor routes. With `prefix: finance_`, the gateway lists the backend's `search` tool as `finance_search`, uses the prefix to route the call, and forwards `search` to the backend.
+- **Prefix conflicts:** Follow Kuadrant's [prefix check](https://github.com/Kuadrant/mcp-gateway/blob/08fbaecf403451cef72901d6cbc9d18f2dc03363/internal/controller/mcpserverregistration_controller.go#L549-L624). If two `MCP` publications on the same gateway claim the same nonempty prefix, the earlier `metadata.creationTimestamp` wins; lower UID breaks a tie. This applies on creation and on prefix edits. An older publication can displace a newer one even if the newer one used the prefix first. The loser is not published and reports `Ready=False`, reason `PrefixConflict`. Empty prefixes are not reserved.
+- **Discovered tool-name conflicts:** For broker-discovered tools, follow Kuadrant's [catalog update rule](https://github.com/Kuadrant/mcp-gateway/blob/08fbaecf403451cef72901d6cbc9d18f2dc03363/internal/broker/upstream/manager.go#L597-L631): if a new public tool name is already served by another publication, report the conflicting name and reject that publication's entire tool-list update. Keep previously published tools and routes unchanged.
+  A tool-name collision is a runtime catalog error; it does not change `MCP` readiness. The broker handles discovery only. It does not read `MCP` resources, publish routes, update publication status, or authenticate or authorize gateway users.
+- **Per-user tool-name collisions:** As in [Kuadrant's per-user list](https://github.com/Kuadrant/mcp-gateway/blob/08fbaecf403451cef72901d6cbc9d18f2dc03363/internal/broker/user_specific_tools.go#L506-L571), `tools/list` may contain two entries with the same public name. A duplicate alone does not cause either entry to be removed or a call to be rejected. For `tools/call`, use an exact tool route if one exists; otherwise use the [longest matching publication prefix](https://github.com/Kuadrant/mcp-gateway/blob/08fbaecf403451cef72901d6cbc9d18f2dc03363/internal/routing/mem_table.go#L125-L139). A duplicate does not affect `MCP` readiness.
+- **Client authentication:** The `AIGateway` defines authentication for its `/mcp` endpoint. Provider discovery credentials do not grant end users access.
+
+**Tool authorization (TBD):** This iteration explores passing native Praxis policy through to the policy file for the MCP request chain. `AIGateway` and `MCP` do not define MCP-specific authorization fields or separate policy scopes. How operators supply the raw policy to a controller-managed gateway is open; a generation template is one option. The [worked example](mcp.md#tool-authorization-exploration) shows native CEL rules that use verified token claims to authorize calls before the gateway sends upstream credentials.
+
+The intended behavior is to omit tools a caller cannot invoke and deny direct calls to those tools. Native `pre_invocation` rules check `tools/call`; they do not filter `tools/list`. How to apply the same decision to each list candidate, including how Praxis identifies the selected publication and tool consistently across both operations, remains open.
+
+**Discovery:** The `MCPProvider` selects broker or per-user discovery. With broker discovery, the broker fetches one catalog using the provider's background discovery credentials, if configured. It does not use the caller's credential or the publication's upstream authentication. With per-user discovery, the broker does not fetch a catalog for the provider. The gateway fetches `tools/list` on behalf of the caller and aggregates the result with the other publications.
+
+**Credentials sent to the MCP server:** The `AIGateway` authenticates the caller. The `MCP` publication uses `spec.governance.authentication` to configure how the gateway authenticates upstream for `tools/call` and, when the provider uses per-user discovery, for upstream `tools/list`. This does not override client authentication on the gateway. The `MCPProvider` configures only background discovery credentials.
+
+- **Static API key:** For a broker-discovered publication, the gateway can use a Secret-backed API key for calls after authenticating the caller. This substitutes a shared backend credential; it does not exchange tokens or preserve the caller's identity at the backend.
+- **Token exchange (recommended for per-user identity):** A configured service, such as an RFC 8693 endpoint, exchanges the client access token for a token issued for the target MCP server on behalf of the user. Only the replacement token goes to the server.
+- **Passthrough (explicit opt-in):** Forward the caller's validated access token unchanged to the configured MCP server. Use this only when the issuer intentionally issues a token valid for both the gateway and that server, and both validate the token for their own resource. A gateway-only token must not be forwarded.
+
+The [MCP security guidance](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices#token-passthrough) calls token passthrough an anti-pattern. Its example is an MCP server relaying a token to the downstream API its tools control. The boundary here is between an aggregating gateway and the MCP server that owns the user's tool list. Requiring exchange can be counterintuitive when that server already accepts the user's token and can determine which tools the user should see. That difference does not remove the audience, replay, or credential exposure risks. Prefer exchange, and do not treat this opt-in as permission for an MCP server to forward the token to the APIs its tools control.
+
+Before enabling passthrough, operators should identify their authentication and authorization trust boundaries, which components will receive the token, and when it crosses those boundaries. If the gateway and MCP server should not accept the same credential, use token exchange.
+
+The intent is to configure per-user discovery and credential handling through policy where possible. The proposal does not prescribe which data plane component performs the exchange or issues the backend `tools/list` request.
+
+If upstream authentication fails, fail the call. For per-user discovery, also omit that publication's tools when the caller's upstream list cannot be fetched. For broker discovery, an individual call credential failure does not change the broker catalog. Never fall back from exchange to passthrough or substitute a shared credential for a per-user request. These runtime failures do not change `MCP` readiness.
+
+Agent routing is separate:
 
 ```yaml
-kind: MCPServer
-metadata: { name: alpha-tools, namespace: team-alpha }
-spec:
-  tenantRef: { name: team-alpha }                      # owning tenant → served by the tenant's gateway(s)
-  backend: { endpoint: "https://tools.internal/mcp", transport: StreamableHTTP }
-  toolFilter: { allow: ["search_*", "read_*"] }        # which tools this tenant may discover/use
-  governance: { authentication: [ { type: OIDC, issuerURL: "https://sso.example.com" } ] }
-
----
-
 kind: Agent
 metadata: { name: research-agent, namespace: team-alpha }
 spec:
@@ -384,7 +422,7 @@ Run 1's standalone, attached policy kinds are gone. Governance is expressed as i
 
 - Reuse = put the common governance in a *Config and point baseRef at it. A set field on the instance overrides the inherited value (one rule, no merge grammar).
     
-- Scope = where the block lives is its scope. A block on AIGatewayConfig/AIGateway is gateway-wide (and, since each gateway serves a single tenant, scoped to that tenant); a block on a Model/MCPServer is endpoint-specific; tenant-wide identity authorization and revocation live on the Tenant as `authorizedIdentities` and `revocation`. No targetRef, no inheritance-direction ambiguity.
+- Scope follows the resource. A block on AIGatewayConfig/AIGateway is gateway-wide and scoped to its tenant. A block on Model or MCP governs that publication. Tenant-wide identity authorization and revocation live on the Tenant as `authorizedIdentities` and `revocation`. No targetRef is needed.
     
 - Exotic cases = extRef to a connector resource (GuardrailProvider, IdentitySource, custom PDP/extension) for things that do not fit the standard inline knobs, without widening the standard schema.
     
@@ -497,7 +535,8 @@ The AI-Gateway controller generates and owns core praxis.io/v1alpha1 resources: 
 |non-canonical inbound APIs (e.g. `inference.messages`)|inbound-translation filters (anthropic_messages_to_chat_completions(_stream), path rewrite, header strip) normalising to canonical before policy|praxis-ai|
 |ModelProvider (backend)|load_balancer cluster + endpoints|praxis|
 |Model|model_to_provider (publishedName → cluster + target model) + canonical→provider format translation (after policy, e.g. openai_chat_completions_to_anthropic(_stream))|praxis-ai|
-|MCPServer / Agent|MCP classify+route + catalog brokering / A2A classify+route|praxis-ai|
+|MCPProvider|MCP backend and discovery configuration; no client route|praxis-ai|
+|MCP / Agent|MCP tool publication and routing / A2A classify+route|praxis-ai|
 |`governance.authentication` / `governance.authorization.cel` / `governance.guardrails`|PPE APL document (authentication:/authorization:/assertions:) + policy filter|PPE|
 |governance.rateLimits.tokens (identity-keyed rules, tokenomics §6.1)|the PPE document backed by Limitador (distributed counters/windows/conditions; denomination, reserve/reconcile, weighting, estimation — no separate filter), reconciling against praxis-ai token-usage extraction; keys from PPE identity|PPE (Limitador) + praxis-ai (usage extraction)|
 |governance.rateLimits.requests|PPE document backed by Limitador (distributed counters)|PPE (Limitador)|
@@ -532,7 +571,7 @@ RHOAI/MaaS — business: entitlements, API-key lifecycle, billing, priority, das
         │  aiGatewayRef   ◄── suggested escape hatch (optional, mutually exclusive, non-breaking)
         ▼
 AI Gateway — tenant / model / provider / governance   (this proposal)
-   Tenant · AIGateway(+Config) · Model · ModelProvider · MCPServer · Agent
+   Tenant · AIGateway(+Config) · Model · ModelProvider · MCPProvider · MCP · Agent
         │  proxyRef   ◄── escape hatch (§8)
         ▼
 Core Praxis — proxy (filter chains inline)
@@ -586,7 +625,7 @@ Three layers, three owners:
 |Model/provider registration & routing|—|✅ Model/ModelProvider|body-based route + translate|
 |Auth / guardrails / rate-limit / observability intent|sets plan intent|✅ inline governance + baseRef/extRef|PPE/filters enforce|
 |Credential brokering & caller revocation|owns the secret source|✅ ModelProvider.credentials / Tenant.revocation|broker + inject + revoke-check|
-|MCP / A2A exposure & governance|—|✅ MCPServer / Agent|classify+route|
+|MCP / A2A exposure & governance|—|✅ MCP / Agent|classify+route|
 |Usage metering (raw signal)|consumes for billing|✅ governance.observability emits|token counting|
 |Listeners / routes / filters / clusters|—|generates & owns via facade|✅ owns (Proxy, filter chains inline)|
 |APL / PPE documents|—|generates|✅ executes|

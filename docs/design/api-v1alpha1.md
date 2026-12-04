@@ -25,7 +25,7 @@ recreating the resource. This preserves its isolation and authorization basis.
 
 ## Status and readiness
 
-Tenant, AIGateway, ModelProvider, and Model expose one condition type in v1alpha1:
+Tenant, AIGateway, ModelProvider, Model, MCPProvider, and MCP expose one condition type in v1alpha1:
 `Ready`. The controller writes `status.conditions` through the status subresource.
 Conditions use the standard Kubernetes
 [`metav1.Condition`](https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go)
@@ -53,10 +53,14 @@ readiness for the current specification.
 | AIGateway | Its Tenant is ready, gateway configuration and required references are valid, the generated configuration is applied, and the backing runtime reports ready for that configuration. |
 | ModelProvider | Its Tenant is ready, its format and connection target are valid, any Service reference resolves, and configured credential references and Secret keys resolve and are authorized. |
 | Model | Its Tenant and referenced ModelProviders are ready, its configuration is valid, it wins any published-name conflict, and it is configured on every inference-enabled gateway belonging to its Tenant, each of which must be ready. |
+| MCPProvider | Required references resolve, and the controller has written valid discovery broker configuration and the required backend settings for each eligible gateway. No gateway or MCP publication is required. |
+| MCP | The provider reference resolves to a ready MCPProvider in the same Tenant, the publication is valid, and the controller has written it into the Praxis configuration for every eligible gateway. At least one eligible gateway is required. |
 
 A Model with no inference-enabled gateways has `Ready=False`, reason
 `DependencyNotReady`, and a message explaining why. Tenant and ModelProvider
 readiness require no consumers.
+
+For MCP, an eligible gateway is an MCP-enabled AIGateway in the Tenant whose Proxy the controller manages. If none exists, the MCP reports `Ready=False` with reason `DependencyNotReady`. For both MCP resources, `Ready=True` confirms configuration only. It does not confirm that Praxis loaded the files, that the backend is reachable, or that a request succeeded.
 
 ### Example
 
@@ -533,19 +537,170 @@ spec:
 Spikes may assess filter changes needed for provider weighting and failover in a
 later iteration.
 
-## MCPServer
+## MCPProvider
 
 ### Definition
 
-Pending discussion.
+An MCPProvider registers an MCP server for a Tenant. It configures the
+discovery broker and the backend settings that the Tenant's eligible gateways
+need for routing. Registration alone adds nothing to a client's `tools/list`
+and creates no route for `tools/call`.
+
+| Configuration | Purpose |
+| --- | --- |
+| `tenantRef` | Required, immutable reference to the owning Tenant. |
+| Backend endpoint | Address of the MCP server. The provider owner may change it without replacing publications. |
+| Discovery mode | The provider owner chooses broker discovery or per-user discovery. An MCP publication cannot override this choice. |
+| Discovery credential | Optional credential for background discovery only, such as a Secret-backed API key or OAuth client credentials. Per-user discovery does not use a broker credential. |
+
+### Discovery and credentials
+
+With **broker discovery**, the broker fetches one catalog of original tool
+names for the provider. The broker does not read MCP publications or
+authorize users.
+
+With **per-user discovery**, the broker does not fetch a catalog for the
+provider. The gateway fetches `tools/list` on behalf of the caller using
+upstream authentication configured on the `MCP` publication.
+
+### Namespace, validation and readiness
+
+- `tenantRef` resolves in the provider's namespace. A configured discovery
+  Secret must resolve there and be authorized for use by the Tenant.
+- A provider can be ready before any MCP or MCP-enabled gateway exists. When
+  a gateway becomes eligible, the controller writes its backend settings there.
+- A missing referenced Secret blocks readiness. A runtime discovery failure
+  does not: [readiness](#readiness-by-resource) describes configuration, not
+  backend health or the contents of a catalog.
 
 ### Example
 
-Pending discussion.
+This provider registers a server that allows anonymous background discovery.
+The endpoint and discovery field shapes in the examples are illustrative.
+
+```yaml
+apiVersion: aigateway.praxis.io/v1alpha1
+kind: MCPProvider
+metadata:
+  name: finance-tools
+  namespace: team-alpha
+spec:
+  tenantRef:
+    name: team-alpha
+  endpoint: https://finance-tools.team-alpha.svc/mcp
+  discovery:
+    mode: Broker
+```
 
 ### Out of scope
 
-Pending discussion; no exclusions agreed yet.
+- Publishing tools, assigning public name prefixes, or granting client access
+  through MCPProvider.
+
+## MCP
+
+### Definition
+
+An MCP publishes one MCPProvider through the `/mcp` endpoint on each eligible
+gateway in its Tenant. Clients use that endpoint to list tools and call them;
+publication does not create a separate URL for the server.
+
+| Field | Purpose |
+| --- | --- |
+| `tenantRef` | Required, immutable reference to the owning Tenant. |
+| `providers` | Exactly one upstream provider mapping in v1alpha1. |
+| `providers[].providerRef` | Required, immutable reference to an MCPProvider in the same namespace and Tenant. |
+| `prefix` | Optional public tool-name prefix for broker discovery; required and nonempty for per-user discovery. The author can add or change it in place. |
+| `governance` | Inline publication governance. This iteration defines upstream authentication only. |
+| `governance.authentication` | Proposed configuration for credentials used on tool calls and on per-user list requests. It does not configure client authentication or broker discovery. |
+
+### Namespace, validation and publication
+
+Like Model, MCP references its Tenant rather than an AIGateway. An eligible
+gateway has MCP enabled and a controller-managed Proxy. The proposal excludes
+gateways using `spec.proxyRef` from automatic configuration and readiness;
+this exclusion is a [PR discussion point](api.md#55-mcp-publication-and-agent-routing-uc6).
+
+The MCP and MCPProvider may be created in either order. If the referenced
+provider is missing, the MCP remains unpublished with `Ready=False`, reason
+`DependencyNotReady`, and a message naming the provider. With no eligible
+gateway it reports the same reason and identifies the missing dependency.
+Provider and gateway changes trigger reconciliation without reapplying the MCP.
+A per-user publication without a prefix is not ready and contributes no routes.
+
+If configuration succeeds on only some eligible gateways, those configurations
+remain in place. The MCP reports `Ready=False` and names the outstanding
+gateways. Deleting the MCP removes only its publication from generated config;
+deleting the provider also withdraws the publication but leaves the MCP intact.
+Withdrawal takes effect on each gateway when Praxis loads the new config.
+
+### Tool names and conflicts
+
+Without a prefix, broker-discovered tools retain their backend names. With
+`prefix: finance_`, clients call `finance_search` and the backend receives
+`search`. Any native policy that matches the public name must be updated
+when the prefix changes.
+
+- **Duplicate nonempty prefix on a gateway:** earliest MCP creation timestamp
+  wins; lower UID breaks a tie. The same rule applies after prefix edits. The
+  loser is unpublished with `Ready=False`, reason `PrefixConflict`.
+- **Broker catalog update:** if a new public name conflicts with one already
+  served by another publication, report it and reject that publication's whole
+  tool-list update. Keep the previous tools and routes.
+- **Per-user list:** entries may have the same public name. On a call, prefer
+  an exact tool route; otherwise select the longest matching publication
+  prefix. Runtime catalog collisions do not change readiness.
+
+### Authentication and authorization
+
+The AIGateway authenticates the client at `/mcp`. Tool authorization is TBD.
+This iteration adds no MCP-specific authorization fields to AIGateway or MCP.
+The [native Praxis policy example](mcp.md#tool-authorization-exploration) shows
+CEL call checks. Applying the same decision to individual `tools/list` entries
+is still open.
+
+### Upstream authentication
+
+`MCP.spec.governance.authentication` configures how the gateway authenticates to
+the backend for `tools/call`; it does not override client authentication on
+`AIGateway`. With broker discovery, the gateway can use a static API key from
+a Secret or exchange the caller's access token for a backend-specific token.
+Neither option affects the broker's background discovery.
+
+With per-user discovery, use token exchange or explicit passthrough for both
+upstream `tools/list` and `tools/call`. Passthrough requires a token intended
+for both the gateway and the configured MCP server. Both validate it for
+their own resource. On failure, do not fall back to the broker catalog,
+passthrough, or a service credential. See the [security trade-off in the proposal](api.md#55-mcp-publication-and-agent-routing-uc6).
+
+### Example
+
+This publication exposes the provider above. If its catalog contains `search`,
+an authorized caller sees `finance_search` on the Tenant's `/mcp` endpoint.
+
+```yaml
+apiVersion: aigateway.praxis.io/v1alpha1
+kind: MCP
+metadata:
+  name: finance
+  namespace: team-alpha
+spec:
+  tenantRef:
+    name: team-alpha
+  providers:
+    - providerRef:
+        name: finance-tools
+  prefix: finance_
+```
+
+See the [worked MCP aggregation example](mcp.md) for the full Tenant and gateway configuration and the discovery and tool-call flows.
+
+### Out of scope
+
+- Publishing a curated subset of tools independently of caller permissions
+  (a virtual MCP server).
+- A client URL per backend or a gateway selector on the publication.
+- Multiple providers on one MCP publication.
 
 ## Agent
 
