@@ -31,8 +31,7 @@ var _ = Describe("Proxy on an IPv6-primary cluster", func() {
 			if primary != corev1.IPv6Protocol {
 				Skip(fmt.Sprintf("cluster primary Service family is %s, not IPv6; run make kind-up-ipv6", primary))
 			}
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 			clientImage := os.Getenv("E2E_CLIENT_IMAGE")
 			Expect(clientImage).NotTo(BeEmpty(), "set E2E_CLIENT_IMAGE to an HTTP client image available to the cluster")
 

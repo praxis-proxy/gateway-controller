@@ -64,7 +64,7 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("add praxis controllers: %v", err)
 	}
 
-	if err := aigateway.AddToManager(mgr, aigateway.Options{}); err != nil {
+	if err := aigateway.AddToManager(mgr, aigateway.Options{PraxisImage: testPraxisImage}); err != nil {
 		t.Fatalf("add aigateway controllers: %v", err)
 	}
 

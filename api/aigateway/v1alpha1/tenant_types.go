@@ -56,6 +56,10 @@ type TenantSpec struct {
 
 // TenantStatus reports the observed state of a Tenant.
 type TenantStatus struct {
+	// observedGeneration is the latest generation inspected by this resource's controller.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// conditions describe the current state of the Tenant.
 	// +optional
 	// +listType=map

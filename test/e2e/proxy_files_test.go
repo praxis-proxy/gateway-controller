@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -47,8 +46,7 @@ func inlineFilterWithFileRef(uri string) *praxisv1alpha1.InlineFilter {
 var _ = Describe("Proxy file references", func() {
 	It("projects a same-namespace Secret and rewrites the reference to its mounted path",
 		SpecTimeout(10*time.Minute), func(ctx context.Context) {
-			image := os.Getenv("PRAXIS_E2E_IMAGE")
-			Expect(image).NotTo(BeEmpty(), "set PRAXIS_E2E_IMAGE to a verified Praxis runtime image available to the cluster")
+			image := praxisImage()
 
 			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "proxy-files-e2e-"}}
 			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())

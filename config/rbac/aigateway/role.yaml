@@ -22,3 +22,14 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - praxis.io
+  resources:
+  - proxies
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch

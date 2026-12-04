@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"os"
 
@@ -27,7 +28,11 @@ func main() {
 	var metricsAddr string
 	var probeAddr string
 	var enableLeaderElection bool
+	var praxisImage string
 
+	flag.StringVar(&praxisImage, "praxis-image", aigateway.ResolveImage(os.Getenv(aigateway.ImageEnvVar)),
+		"The Praxis runtime image rendered into the Proxy resources the AIGateway controller owns. "+
+			"Defaults to "+aigateway.ImageEnvVar+" when set, otherwise to the image this build was pinned to.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0",
 		"The address the metrics endpoint binds to. Serves plain HTTP; :8080 is the "+
 			"shipped default in the manager Deployment, 0 disables.")
@@ -42,6 +47,15 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	setupLog := ctrl.Log.WithName("setup")
 
+	// Only an explicit --praxis-image="" reaches this: the flag's default is
+	// never empty. Empty would fall back to the compiled-in default, which a
+	// disconnected install will not have mirrored, surfacing as ImagePullBackOff
+	// on the rendered Proxy long after the cause. Fail where it is visible.
+	if praxisImage == "" {
+		setupLog.Error(errors.New("missing required flag"), "--praxis-image must be non-empty")
+		os.Exit(1)
+	}
+
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), praxis.ManagerOptions(
 		scheme, metricsAddr, probeAddr, enableLeaderElection))
 	if err != nil {
@@ -54,7 +68,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err = aigateway.AddToManager(mgr, aigateway.Options{}); err != nil {
+	if err = aigateway.AddToManager(mgr, aigateway.Options{PraxisImage: praxisImage}); err != nil {
 		setupLog.Error(err, "unable to add aigateway controllers")
 		os.Exit(1)
 	}

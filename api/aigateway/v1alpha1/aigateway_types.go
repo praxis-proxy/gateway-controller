@@ -164,6 +164,10 @@ type AIGatewaySpec struct {
 
 // AIGatewayStatus reports the observed state of an AIGateway.
 type AIGatewayStatus struct {
+	// observedGeneration is the latest generation inspected by this resource's controller.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// conditions describe the gateway state.
 	// The Ready condition reports that the spec is valid and the referenced
 	// Tenant is ready.

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"os"
 	"testing"
 
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -10,10 +11,18 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/client/config"
 
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
 	"github.com/praxis-proxy/gateway-controller/test/utils"
 )
 
 const managerNamespace = "gateway-controller-system"
+
+// praxisImage is the Praxis runtime the specs author Proxy resources against.
+// It defaults to the image the AIGateway controller renders, so the suite and
+// the product exercise the same runtime unless PRAXIS_IMAGE says otherwise.
+func praxisImage() string {
+	return aigateway.ResolveImage(os.Getenv("PRAXIS_IMAGE"))
+}
 
 var (
 	k8sClient  client.Client

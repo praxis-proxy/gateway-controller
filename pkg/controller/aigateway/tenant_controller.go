@@ -85,6 +85,8 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	// A nil owner means the cache has not yet observed this Tenant. It exists,
 	// so treat it as the owner; a later reconcile corrects this if another
 	// Tenant turns out to have the stronger claim.
+	tenant.Status.ObservedGeneration = tenant.Generation
+
 	owner := resolveNamespaceOwner(tenants.Items)
 	if owner == nil || owner.Name == tenant.Name {
 		meta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
