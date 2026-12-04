@@ -241,27 +241,45 @@ func buildVolumes(proxy *Proxy, projections []sourceProjection) ([]corev1.Volume
 
 ## Task 1E-i — Publish and mount rendered Policy documents
 
-Closes the gap where `PolicyDocuments` are rendered then discarded.
+Closes the gap where `PolicyDocuments` are rendered then discarded, so today any
+Proxy that references a Policy produces pods that crash on startup (the policy
+filter's `config_path` file is never mounted).
+
+**Design decision (revises the earlier per-chain/layout-key sketch):** a **single
+per-proxy** documents ConfigMap (`<proxy>-policies`), one key per referenced
+policy, **whole-mounted** (no `Items`) read-only at `policyMountPath`. The Praxis
+policy filter declares `config_path` as a `referenced_file` and re-reads it in
+`PolicyFilter::new` on each hot reload, so editing or adding a policy document
+takes effect **without a pod restart** — the documents are hot-reloadable content,
+not pod-mount layout. Therefore the policy documents are **not** keyed into the
+mount-layout hash, and a policy document edit or add/remove updates the ConfigMap
+in place (hot reload) rather than rolling the Deployment. The only rollout is
+crossing the has-policies boundary (0 ↔ ≥1 policy adds/removes the one policy
+volume). ConfigMap keys cannot contain `/`, so the mounted filename and
+`config_path` are **flat** (`<ns>_<name>.yaml`); namespaces are DNS labels (no
+`_`), so the separator is unambiguous. No per-chain duplication: a policy used in
+N chains is one key, one file. Size cap (one proxy's aggregate documents vs the
+~1 MiB ConfigMap limit) is out of scope for now.
 
 **Files:**
-- Add: `chainPoliciesRoot(chain string) string` in `filerefs.go` (deferred from 1B; `<filterChainsRoot>/<chain>/policies`)
-- Modify: `pkg/controller/praxis/proxy_config.go` (`policyConfigPath` → per-chain `chainPoliciesRoot(chain)/<ns>/<name>.yaml`; pass chain into `renderFilterEntry`)
-- Modify: `pkg/controller/praxis/proxy_controller.go` (reconcile a ConfigMap holding the rendered documents; mount at `chainPoliciesRoot` per chain — this mount feeds the 1C layout key)
+- Modify: `pkg/controller/praxis/proxy_config.go` (`policyConfigPath` → flat `policyMountPath/<ns>_<name>.yaml`; a `policyDocumentKey(ns, name)` helper for the valid ConfigMap key; `PolicyDocuments` continues to key by the rendered `config_path`)
+- Modify: `pkg/controller/praxis/proxy_controller.go` (reconcile the `<proxy>-policies` ConfigMap from `rendered.PolicyDocuments`, owned via `ensureControlledBy` + `CreateOrUpdate` + managed-by label; delete it when no documents; add a read-only whole-mount policy volume at `policyMountPath` in `buildVolumes` when documents exist, threaded like `projections`)
 - Test: `proxy_config_test.go`, `proxy_controller_test.go`, `test/e2e/...`
 
-**Interfaces — Consumes:** `renderedConfig.PolicyDocuments` (keyed by per-chain path), `chainFilesRoot` (1B), 1C layout keying.
+**Interfaces — Consumes:** `renderedConfig.PolicyDocuments` (keyed by `config_path`). **Does not** touch `mountLayoutKey`.
 
-- [ ] **Step 1 — Write failing tests:**
-  - `policyConfigPath` returns the per-chain path; the same Policy in two chains yields two distinct paths (one rendered copy each).
-  - reconcile publishes a documents ConfigMap containing each rendered document at its path-derived key and mounts it so the `config_path` file exists.
+- [x] **Step 1 — Write failing tests:**
+  - `policyConfigPath` returns the flat path; `policyDocumentKey` is a valid ConfigMap key (no `/`); the same Policy in two chains yields one key/one file.
+  - reconcile publishes `<proxy>-policies` containing each rendered document at its flat key and whole-mounts it read-only at `policyMountPath` so the `config_path` file exists.
+  - a policy **document edit** keeps the same ConfigMap name and does **not** roll the Deployment (hot reload); removing all policies deletes the ConfigMap and the volume.
 
-- [ ] **Step 2 — Run, verify fail.**
+- [x] **Step 2 — Run, verify fail.**
 
-- [ ] **Step 3 — Implement** publication + mount. Reuse the `ensureControlledBy` + `CreateOrUpdate` pattern; proxy-owned.
+- [x] **Step 3 — Implement** publication + mount. Reuse the `ensureControlledBy` + `CreateOrUpdate` pattern; proxy-owned; whole-mount (no `Items`).
 
-- [ ] **Step 4 — Write failing e2e:** a Proxy referencing a Policy renders a readable policy file at `config_path`.
+- [x] **Step 4 — Write e2e** (`test/e2e/proxy_policy_test.go`): a Proxy referencing a Policy renders a readable policy file at `config_path` (pod becomes ready). *Written; not yet run under kind.*
 
-- [ ] **Step 5 — Run unit/integration/e2e, verify pass.**
+- [ ] **Step 5 — Run unit/integration/e2e, verify pass.** Unit/integration green (`go test`, `go vet`, `golangci-lint`, `gofmt` clean). e2e run under kind pending.
 
 - [ ] **Step 6 — Commit:** `feat(controller): publish and mount rendered policy documents`
 
@@ -275,21 +293,28 @@ Closes the gap where `PolicyDocuments` are rendered then discarded.
 
 **Interfaces — Consumes:** `rewriteFileURIs` (1D), `planProjections` (1B), 1E-i publication.
 
-- [ ] **Step 1 — Write failing tests:**
-  - document with `path: praxis://files/api-keys` is rewritten to the resolved per-chain path in the rendered copy; the **stored** `spec.document` is unchanged.
+- [x] **Step 1 — Write failing tests:**
+  - document with `path: praxis://files/api-keys` is rewritten to the resolved per-chain path in the rendered copy; the **stored** `spec.document` is unchanged. *(`TestRenderProxyConfig_PolicyFiles`)*
   - the Policy's Secret/ConfigMap sources are added to the chain projection.
-  - **a cross-namespace Policy that declares `spec.files` is unresolved in M1** (its files need M2 copies → `ResolvedRefs=false` with a clear message naming the Policy ns/name).
+  - **a cross-namespace Policy that declares `spec.files` is unresolved in M1** (its files need M2 copies → `ResolvedRefs=false` with a clear message naming the Policy ns/name). *(render-level `UnresolvedRefs`; controller-level `TestReconcileProxy_PolicyFiles`)*
   - **a cross-namespace Policy WITHOUT `spec.files` still renders as today** — `TestRenderProxyConfig_PolicyRef` stays green; M1 must not regress existing cross-ns Policy references (`resolvePolicy` resolves by `refNamespace`).
-  - **`ResolvedRefs` for Policy files:** a missing Policy `spec.files` source and a missing selected key each report `ResolvedRefs=false` (parity with inline 1D).
+  - **`ResolvedRefs` for Policy files:** a missing Policy `spec.files` source and a missing selected key each report `ResolvedRefs=false` (parity with inline 1D). *(`TestReconcileProxy_PolicyFiles`)*
   - repeated use of the same Policy within a chain shares one rendered copy.
 
-- [ ] **Step 2 — Run, verify fail.**
+- [x] **Step 2 — Run, verify fail.**
 
-- [ ] **Step 3 — Implement** document parse+rewrite; gate only on *files-declaring* cross-ns Policies (leave no-files cross-ns resolution untouched); extend `resolveReferences` to Policy `spec.files` sources/keys.
+- [x] **Step 3 — Implement** document parse+rewrite; gate only on *files-declaring* cross-ns Policies (leave no-files cross-ns resolution untouched); Policy `spec.files` sources flow into the chain projections `resolveReferences` already validates. *Implemented as `renderPolicy`/`rewritePolicyDocument` (self-contained in `renderFilterEntry`, with a per-render dedupe cache for the shared rendered copy); render-time cross-ns unresolved refs merge into the reconcile `ResolvedRefs=false` message.*
+  - **Review fixes (post-implementation):**
+    - *Finding 1 — shared sources:* a chain's inline **and** same-namespace policy files are now merged into one `planProjections` call per chain (`renderPolicy` accumulates into `chainPolicyFiles`; `planChainProjections` runs after the filter loop and merges), so a source shared by an inline filter and a policy yields one projection — no duplicate Deployment volumes — and cross-boundary Secret/ConfigMap collisions are caught.
+    - *Finding 2 — revision isolation:* the policy-documents ConfigMap is now layout-keyed (`policiesConfigMapName(proxy, layoutKey)`): a policy whose file source identity changes rolls onto a fresh name (old pods keep the document matching their mounts); a pure document edit keeps the name and hot-reloads in place. `pruneOrphanConfigMaps` reclaims stale `<proxy>-policies-*`. File-less policies keep the stable `<proxy>-policies` name (layout key empty), preserving 1E-i hot-reload.
+    - *Finding 3 — chain context:* ~~subsumed by the per-chain projection merge; the shared document points at the owning chain's paths and mounts are container-global.~~ **Superseded — this was wrong** (see second review round below): a policy shared by two chains got one document carrying the *first* chain's paths.
+  - **Review fixes (second round):**
+    - *Finding 2b — empty-files validation:* `renderPolicy` now validates the document's file URIs even when `spec.files` is empty (`validatePolicyDocumentFileURIs`). Removing all declarations while a `praxis://files` URI remains in the document is a render error, not a silent publication of the unresolved URI with `ResolvedRefs=True`. A file-less document with no URIs is still published verbatim.
+    - *Finding 3b — per-chain documents:* the policy render cache is keyed by `(policy, chain)` and a file-referencing policy's document is keyed/pathed per chain (`<chain>_<ns>_<name>.yaml` via `policyConfigPathForChain`). A policy shared by two chains now publishes one document per chain, each resolving to its own chain's file root, and projects its sources into each consuming chain. File-less policies keep the flat `<ns>_<name>.yaml` key (document is chain-independent), preserving 1E-i.
 
-- [ ] **Step 4 — Write failing e2e:** Policy with `spec.files` consumed via a Proxy; policy-referenced file mounted and readable, document path resolved.
+- [x] **Step 4 — Write failing e2e:** Policy with `spec.files` consumed via a Proxy; policy-referenced file mounted and readable, document path resolved. *Written in `test/e2e/proxy_policy_test.go`; not yet run under kind.*
 
-- [ ] **Step 5 — Run unit/integration/e2e, verify pass.**
+- [ ] **Step 5 — Run unit/integration/e2e, verify pass.** *Unit/integration green (`go test ./pkg/controller/praxis/`, lint, vet, gofmt all clean); e2e run under kind pending (operator step).*
 
 - [ ] **Step 6 — Commit:** `feat(controller): resolve Policy.spec.files in rendered documents`
 
@@ -340,6 +365,60 @@ feature is usable without reading the source. Covers inline filters and, once
 - [ ] **Step 2 — Link from `README.md`.**
 - [ ] **Step 3 — Verify** examples against actual field names/CEL and the URI grammar (`parseFileURI`); no invented fields.
 - [ ] **Step 4 — Commit:** `docs: add operator guide for file references`
+
+---
+
+## Task 1H — E2E update/rollout lifecycle coverage
+
+Close the e2e gap: existing file-ref e2e specs (`proxy_files_test.go`,
+`proxy_policy_test.go`) only assert initial creation (flow 1). The update flows
+(2/3 content edit, 4 mount-layout change) had unit/envtest coverage but no proof
+on a running Proxy.
+
+Scope is the **controller contract**, not filter behaviour: a running Proxy's job
+is done when the Deployment and referenced resources are correct and pods roll
+only when the mount layout changes. The e2e therefore asserts pod identity
+(rolled vs not) and referenced resources (ConfigMap name, mounts, rewritten
+paths) — not that Praxis reads the file.
+
+**Files:**
+- Modify: `test/e2e/proxy_files_test.go`
+
+- [x] **Step 1 — Lifecycle spec (flows 1→2/3→4):** create (keyed ref) → rotate
+  Secret content + edit a non-mount filter field → assert in-place republish,
+  same config ConfigMap name, **no rollout** (pod UID set unchanged, via
+  `Consistently`) → switch keyed→whole-source → assert **rollout** (new config
+  ConfigMap name, fresh pod UID, whole-source volume). Added
+  `staticResponseFileConfig` and `proxyPodUIDs` helpers. Gates green (vet,
+  gofmt, golangci-lint); not yet run under kind.
+- [ ] **Step 2 — Run under kind** (`make test-e2e`) with a verified image.
+  - Inline-filter file-ref specs (`proxy_files_test.go`) and the file-less
+    Policy spec (`proxy_policy_test.go`) run against the pinned PPE image.
+  - The **Policy file-ref** spec (`proxy_policy_test.go`, "resolves a Policy's
+    spec.files…") is **skipped** (`Skip`): see the PPE blocker below.
+
+**Blocked on PPE (not a controller defect):**
+- The **Policy file-ref e2e** cannot boot against the current pinned Praxis
+  Policy Engine image. A file-referencing Policy document must carry the
+  `praxis://files` URI in a registered policy-document plugin's config (the
+  smallest free-string carrier found is `audit/logger`'s `config.source`), but
+  PPE registers no such plugin — config load fails with `no factory registered
+  for plugin kind`. api-key / audit plugins are "not in the examples yet"
+  (user, 2026-12-04). The controller-side contract (URI rewrite, per-chain
+  document keying `<chain>_<ns>_<name>.yaml`, source projection/mount) is
+  covered by unit + integration tests. Un-skip the spec once PPE ships a
+  policy-document plugin whose config accepts a free string.
+
+**Deferred (follow-up, not this task):**
+- **Runtime consumption assertion.** The design doc's acceptance criteria
+  ("E2E must verify file consumption … in a running Proxy") is **not** met: no
+  spec proves Praxis reads a mounted file, because `static_response` cannot
+  surface file content. Needs a **custom test filter** compiled into the e2e
+  Praxis image whose response depends on file content (e.g. rotate a key →
+  observable response change). Until then, e2e covers the controller contract
+  only.
+- E2E for flows 5 (remove reference) and 6 (delete source → unresolved →
+  recover); currently envtest-only.
 
 ---
 

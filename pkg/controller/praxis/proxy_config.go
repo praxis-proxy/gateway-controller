@@ -25,6 +25,7 @@ const (
 	defaultBindAddress = "0.0.0.0"
 	policyFilterType   = "policy"
 	policyMountPath    = "/etc/praxis/policies"
+	policyVolumeName   = "policies"
 	tlsMountPrefix     = "/etc/praxis/tls"
 )
 
@@ -41,27 +42,21 @@ const (
 	// readinessResponseStatus is the fixed status the health-only chain
 	// answers with.
 	readinessResponseStatus = 200
-	// dualStackWildcard is the address the controller-rendered readiness
-	// listener binds on IPv6-primary pod networks, and when the pod
-	// network's primary family is unknown: the IPv6 wildcard, the only
-	// listener address that accepts connections on the pod IP's family
-	// whichever it is — Linux dual-stack sockets accept IPv4 connections
-	// on it through IPv4-mapped addresses. Binding it requires IPv6 in
-	// the pod netns, so an IPv6-disabled netns or IPv6-only binding
-	// (net.ipv6.bindv6only) cannot serve it; IPv4-primary networks bind
-	// the IPv4 wildcard instead (readinessWildcard).
+	// dualStackWildcard is the IPv6 wildcard "::". Linux dual-stack sockets
+	// accept IPv4 through IPv4-mapped addresses, so it answers the kubelet's
+	// probe dial on either family — used for IPv6-primary and unknown-family
+	// pod networks. Binding it needs IPv6 in the pod netns (an IPv6-disabled
+	// netns or net.ipv6.bindv6only cannot serve it), so IPv4-primary networks
+	// bind the IPv4 wildcard instead (readinessWildcard).
 	dualStackWildcard = "::"
 )
 
-// clusterPrimaryIPFamily returns the pod network's primary IP family,
-// read from the default/kubernetes Service the API server allocates in
-// the cluster's primary family — the same family the pod network
-// allocates pod IPs in, so it is the family of the pod IP the kubelet
-// dials for probes. The empty value means unknown: the Service is
-// absent or reports no families, leaving callers to family-agnostic
-// behavior. Any error other than absence is returned so a transient
-// read fails the reconcile instead of silently flipping the rendered
-// configuration.
+// clusterPrimaryIPFamily returns the pod network's primary IP family — the
+// family of the pod IP the kubelet dials for probes — inferred from the
+// default/kubernetes Service, allocated in the cluster's primary family. Empty
+// means unknown (Service absent or no families). A non-absence error is
+// returned so a transient read fails the reconcile rather than silently
+// flipping the rendered config.
 func clusterPrimaryIPFamily(ctx context.Context, reader client.Reader) (corev1.IPFamily, error) {
 	kubernetes := &corev1.Service{}
 	err := reader.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubernetes"}, kubernetes)
@@ -166,17 +161,13 @@ func readinessPort(spec *praxisv1alpha1.ProxySpec) int32 {
 	return port
 }
 
-// renderListenerTLS returns the native TLS config for a listener's
-// certificate, which the controller's Deployment mounts under the
-// listener's TLS directory. The Praxis release pinned in
-// config/samples/proxy/proxy.yaml loads certificates as a list — a
-// flat cert_path/key_path pair on the tls block is rejected at startup
-// ("unknown field `cert_path`, expected one of `certificates`,
-// cipher_suites, client_ca, client_cert_mode, trusted_spiffe_ids,
-// hot_reload, min_version") — so the mounted pair renders as the
-// single entry of the certificates list. Verified against that
-// release with a live, CA-verified TLS request through a listener
-// configured with this form.
+// renderListenerTLS returns the native TLS config for a listener's certificate,
+// mounted by the controller's Deployment under the listener's TLS directory. The
+// pinned Praxis release (config/samples/proxy/proxy.yaml) loads certificates as
+// a list and rejects a flat cert_path/key_path pair on the tls block at startup
+// ("unknown field `cert_path`"), so the mounted pair renders as the single entry
+// of the certificates list. Verified against that release with a live
+// CA-verified TLS request.
 func renderListenerTLS(listener *praxisv1alpha1.Listener) *nativeTLS {
 	if listener.TLS == nil {
 		return nil
@@ -189,18 +180,13 @@ func renderListenerTLS(listener *praxisv1alpha1.Listener) *nativeTLS {
 	}
 }
 
-// readinessFilterChain returns the health-only filter chain the
-// readiness listener executes. The Praxis validator rejects chainless
-// HTTP listeners ("at least one filter chain required for HTTP
-// listeners"; filter_chains may only be omitted on protocol: tcp
-// listeners, which must instead route via upstream or cluster), so the
-// readiness listener carries this dedicated chain. Verified against
-// the release pinned in config/samples/proxy/proxy.yaml, which accepts
-// the rendered form and rejects the chainless one. Its single
-// static_response filter is the form the Praxis configuration reference
-// documents for health checks: it answers with a fixed response without
-// contacting any upstream, so no application traffic can be routed
-// through it.
+// readinessFilterChain returns the health-only filter chain the readiness
+// listener executes. The Praxis validator rejects chainless HTTP listeners
+// (filter_chains may be omitted only on protocol: tcp listeners), so the
+// readiness listener carries this chain. Its single static_response filter —
+// the form the Praxis reference documents for health checks — answers a fixed
+// response without contacting any upstream, so no application traffic routes
+// through it. Verified against the pinned release (config/samples/proxy/proxy.yaml).
 func readinessFilterChain(spec *praxisv1alpha1.ProxySpec) nativeChain {
 	return nativeChain{
 		Name: readinessChainName(spec),
@@ -225,14 +211,12 @@ func readinessWildcard(primary corev1.IPFamily) string {
 	return dualStackWildcard
 }
 
-// renderReadinessListener returns the listener the controller appends to
-// the rendered config when no spec listener is reachable through the pod
-// IP: a wildcard-bound listener dedicated to the readiness probe,
-// executing only the health-only static_response chain. It
-// mirrors the first listener's TLS material — already mounted for that
-// listener — so a TLS-enabled proxy keeps no plaintext port. A TCP probe
-// still succeeds against a TLS listener, which accepts the connection
-// before any handshake.
+// renderReadinessListener returns the wildcard-bound listener the controller
+// appends when no spec listener is reachable through the pod IP. It executes
+// only the health-only static_response chain and mirrors the first listener's
+// (already-mounted) TLS material, so a TLS-enabled proxy keeps no plaintext
+// port — a TCP probe still succeeds against a TLS listener, which accepts the
+// connection before any handshake.
 func renderReadinessListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) nativeListener {
 	var listenerTLS *nativeTLS
 	if len(spec.Listeners) > 0 {
@@ -296,28 +280,68 @@ type renderedConfig struct {
 	Config string
 
 	// PolicyDocuments holds the document of every Policy the rendered
-	// configuration references, keyed by the file path the rendered
-	// policy filter reads it from. The controller collects the documents
-	// while rendering; publishing them next to the proxy and mounting
-	// them into the Praxis container are owned by separate tasks
-	// (#19 and #20), which build on this collection.
+	// configuration references, keyed by the file path the rendered policy
+	// filter reads it from. The controller publishes these next to the proxy
+	// and mounts them into the Praxis container.
 	PolicyDocuments map[string]string
 
-	// RenderedPolicies records the render state of each Policy the
-	// render consumed, keyed by policy identity: the generation whose
-	// document the rendered configuration contains, and the UID of the
-	// object it was read from. ProgrammedBy bookkeeping reports these
-	// generations — not the policy's current generation — so status
-	// never claims a generation the published configuration did not
-	// render, and detects a policy replaced between the render and the
-	// bookkeeping write by its UID.
+	// RenderedPolicies records, per Policy identity, the generation whose
+	// document the rendered configuration contains and the UID it was read
+	// from. ProgrammedBy bookkeeping reports these generations (not the
+	// policy's current generation), so status never claims a generation the
+	// published config did not render, and detects a policy replaced between
+	// render and bookkeeping by its UID.
 	RenderedPolicies map[types.NamespacedName]renderedPolicy
 
-	// Projections holds the file and ConfigMap/Secret projections the
-	// render planned from every inline filter's declared files, one per
-	// distinct source per chain. Publishing and mounting them is owned
-	// by separate tasks that build on this collection.
+	// Projections holds the file projections planned from every inline
+	// filter's and same-namespace Policy's declared files, one per distinct
+	// source per chain. The controller publishes and mounts them.
 	Projections []sourceProjection
+
+	// UnresolvedRefs holds references the render itself determined cannot
+	// resolve (as opposed to a missing object, which resolveReferences reports).
+	// The only case today is a cross-namespace Policy declaring spec.files:
+	// resolving them would require copying the sources into the proxy namespace,
+	// which the controller does not yet do, so reconcile folds this into
+	// ResolvedRefs=false rather than mounting a file that does not exist.
+	UnresolvedRefs []string
+
+	// policyDocs caches each Policy the render consumed, keyed by identity AND
+	// consuming chain, so a Policy used by several filter entries in one chain is
+	// resolved, rewritten, and projected once. The chain is part of the key
+	// because a file-referencing Policy's document and projections are
+	// chain-specific (its URIs resolve under the chain's own root), so a shared
+	// Policy renders once per chain rather than reusing the first chain's paths.
+	// Internal render bookkeeping, not consumed downstream.
+	policyDocs map[policyRenderKey]policyRender
+
+	// chainPolicyFiles accumulates the file references each same-namespace
+	// Policy contributes to a chain, keyed by chain, so one planProjections call
+	// merges a chain's policy and inline file requirements. Merging is what makes
+	// dedup and the Secret/ConfigMap collision check span the whole chain,
+	// instead of projecting a shared source twice into duplicate volumes.
+	// Internal render bookkeeping.
+	chainPolicyFiles map[string][]praxisv1alpha1.FileReference
+}
+
+// policyRenderKey identifies a cached policyRender by the Policy's identity and
+// the chain consuming it. File-referencing Policies render per chain, so the
+// chain is part of the identity; file-less Policies render identically for every
+// chain and simply reuse the same document under their flat path.
+type policyRenderKey struct {
+	nn    types.NamespacedName
+	chain string
+}
+
+// policyRender is one Policy as a render resolved it: the document the
+// controller publishes (file URIs rewritten when the Policy declares files),
+// the path the policy filter reads it from (flat per-proxy for a file-less
+// Policy, per-chain for a file-referencing one), and the source object for its
+// filter options and ProgrammedBy bookkeeping.
+type policyRender struct {
+	policy   *praxisv1alpha1.Policy
+	path     string
+	document string
 }
 
 // renderedPolicy is the state of one Policy as a render consumed it.
@@ -336,6 +360,8 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 	rendered := &renderedConfig{
 		PolicyDocuments:  map[string]string{},
 		RenderedPolicies: map[types.NamespacedName]renderedPolicy{},
+		policyDocs:       map[policyRenderKey]policyRender{},
+		chainPolicyFiles: map[string][]praxisv1alpha1.FileReference{},
 	}
 
 	if spec.Admin != nil {
@@ -380,14 +406,6 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 	if len(spec.FilterChains) > 0 {
 		cfg.FilterChains = make([]nativeChain, 0, len(spec.FilterChains))
 		for _, chain := range spec.FilterChains {
-			// Plan file projections once for the whole chain: every inline
-			// filter's declared files share one per-chain projection tree, so
-			// the Secret/ConfigMap collision check and key-union must span the
-			// chain, not a single filter's files list. Runs before the filters
-			// so a cross-filter collision aborts before any URI is rewritten.
-			if err := planChainProjections(&chain, namespace, rendered); err != nil {
-				return nil, fmt.Errorf("chain %q: %w", chain.Name, err)
-			}
 			nc := nativeChain{
 				Name:       chain.Name,
 				Conditions: renderRequestConditions(chain.Conditions),
@@ -399,6 +417,13 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 					return nil, fmt.Errorf("chain %q filter %q: %w", chain.Name, entry.Name, err)
 				}
 				nc.Filters = append(nc.Filters, f)
+			}
+			// Plan file projections once per chain, after its filters rendered:
+			// the chain's inline files and the same-namespace Policy files its
+			// filters accumulated are planned together, so dedup and the
+			// Secret/ConfigMap collision check span the whole chain.
+			if err := planChainProjections(&chain, namespace, rendered); err != nil {
+				return nil, fmt.Errorf("chain %q: %w", chain.Name, err)
 			}
 			cfg.FilterChains = append(cfg.FilterChains, nc)
 		}
@@ -464,6 +489,10 @@ func planChainProjections(chain *praxisv1alpha1.ProxyFilterChain, namespace stri
 			files = append(files, inline.Files...)
 		}
 	}
+	// Same-namespace Policy files renderFilterEntry accumulated for this chain
+	// join the inline files so one planProjections call merges every source
+	// requirement the chain mounts.
+	files = append(files, rendered.chainPolicyFiles[chain.Name]...)
 	if len(files) == 0 {
 		return nil
 	}
@@ -501,19 +530,18 @@ func renderFilterEntry(ctx context.Context, reader client.Reader, entry *praxisv
 			maps.Copy(filter, configMap)
 		}
 	case isPolicyRef(entry.Ref):
-		policy, err := resolvePolicy(ctx, reader, entry.Ref, namespace)
+		pr, err := renderPolicy(ctx, reader, entry.Ref, namespace, chain, rendered)
 		if err != nil {
 			return nil, err
 		}
-		path := policyConfigPath(refNamespace(entry.Ref, namespace), entry.Ref.Name)
 		filter["filter"] = policyFilterType
-		filter["config_path"] = path
-		applyPolicyFilterConfig(filter, policy.Spec.Filter)
-		rendered.PolicyDocuments[path] = policy.Spec.Document
+		filter["config_path"] = pr.path
+		applyPolicyFilterConfig(filter, pr.policy.Spec.Filter)
+		rendered.PolicyDocuments[pr.path] = pr.document
 		rendered.RenderedPolicies[types.NamespacedName{
 			Namespace: refNamespace(entry.Ref, namespace),
 			Name:      entry.Ref.Name,
-		}] = renderedPolicy{Generation: policy.Generation, UID: policy.UID}
+		}] = renderedPolicy{Generation: pr.policy.Generation, UID: pr.policy.UID}
 	default:
 		return nil, fmt.Errorf("unsupported filter: neither inline nor policy reference")
 	}
@@ -624,6 +652,110 @@ func rewriteFileURIValue(value any, resolve func(name string, isRoot bool) (stri
 	}
 }
 
+// renderPolicy resolves, rewrites, and projects the Policy a filter entry
+// references, caching per (Policy, chain) so a Policy used by several entries in
+// one chain is handled once. The returned policyRender carries the document to
+// publish, the path the filter reads it from, and the source Policy.
+//
+// Document handling depends on the Policy's declared files:
+//
+//   - No files: the document must not reference the praxis file scheme (such a
+//     URI cannot resolve to a mounted path), so it is validated and published
+//     verbatim under the flat per-proxy path. The check holds even for empty
+//     spec.files, so dropping declarations while leaving a URI is a render error.
+//   - Same-namespace files: URIs resolve under this chain's mount root, so the
+//     document is rewritten and keyed/pathed per chain. A Policy shared by two
+//     chains publishes one document per chain and projects its sources into each.
+//   - Cross-namespace files: not yet supported (would require copying the
+//     sources into the proxy namespace), so the render records an unresolved
+//     reference and leaves the document unrewritten.
+func renderPolicy(
+	ctx context.Context,
+	reader client.Reader,
+	ref *praxisv1alpha1.FilterReference,
+	namespace, chain string,
+	rendered *renderedConfig,
+) (policyRender, error) {
+	policyNS := refNamespace(ref, namespace)
+	cacheKey := policyRenderKey{nn: types.NamespacedName{Namespace: policyNS, Name: ref.Name}, chain: chain}
+	if pr, ok := rendered.policyDocs[cacheKey]; ok {
+		return pr, nil
+	}
+
+	policy, err := resolvePolicy(ctx, reader, ref, namespace)
+	if err != nil {
+		return policyRender{}, err
+	}
+	pr := policyRender{
+		policy:   policy,
+		path:     policyConfigPath(policyNS, ref.Name),
+		document: policy.Spec.Document,
+	}
+
+	switch {
+	case len(policy.Spec.Files) == 0:
+		if err := validatePolicyDocumentFileURIs(policy, chain, namespace); err != nil {
+			return policyRender{}, err
+		}
+	case policyNS != namespace:
+		rendered.UnresolvedRefs = append(rendered.UnresolvedRefs, fmt.Sprintf(
+			"filter chain %q: policy %s/%s declares files but is cross-namespace; "+
+				"cross-namespace policy files are not yet supported", chain, policyNS, ref.Name))
+	default:
+		// URIs resolve against this chain's mount root, so the document is
+		// keyed and pathed per chain. Sources are accumulated for the chain
+		// (not projected here) so planChainProjections merges them with the
+		// chain's inline files in one pass.
+		pr.path = policyConfigPathForChain(chain, policyNS, ref.Name)
+		if rendered.chainPolicyFiles == nil {
+			rendered.chainPolicyFiles = map[string][]praxisv1alpha1.FileReference{}
+		}
+		rendered.chainPolicyFiles[chain] = append(rendered.chainPolicyFiles[chain], policy.Spec.Files...)
+		pr.document, err = rewritePolicyDocument(policy, chain, namespace)
+		if err != nil {
+			return policyRender{}, err
+		}
+	}
+
+	if rendered.policyDocs == nil {
+		rendered.policyDocs = map[policyRenderKey]policyRender{}
+	}
+	rendered.policyDocs[cacheKey] = pr
+	return pr, nil
+}
+
+// validatePolicyDocumentFileURIs fails when a Policy that declares no files still
+// references the praxis file scheme: with no declarations such a URI cannot
+// resolve, so it must surface as a render error rather than be published
+// verbatim. A document with no file URIs validates cleanly.
+func validatePolicyDocumentFileURIs(policy *praxisv1alpha1.Policy, chain, namespace string) error {
+	// With no declared files, any URI rewrite returns an error; the rewritten
+	// document is discarded (a file-less Policy is published verbatim).
+	_, err := rewritePolicyDocument(policy, chain, namespace)
+	return err
+}
+
+// rewritePolicyDocument parses a Policy's document, rewrites every praxis://
+// file URI in it against the Policy's declared files, and re-marshals it. The
+// Policy's stored spec.document is never mutated — only the returned copy the
+// controller publishes.
+func rewritePolicyDocument(policy *praxisv1alpha1.Policy, chain, namespace string) (string, error) {
+	var doc any
+	if err := yaml.Unmarshal([]byte(policy.Spec.Document), &doc); err != nil {
+		return "", fmt.Errorf("parse policy %s/%s document: %w", namespace, policy.Name, err)
+	}
+	resolve := inlineFileResolver(chain, namespace, policy.Spec.Files)
+	rewritten, err := rewriteFileURIValue(doc, resolve)
+	if err != nil {
+		return "", fmt.Errorf("policy %s/%s document: %w", namespace, policy.Name, err)
+	}
+	out, err := yaml.Marshal(rewritten)
+	if err != nil {
+		return "", fmt.Errorf("marshal policy %s/%s document: %w", namespace, policy.Name, err)
+	}
+	return string(out), nil
+}
+
 // resolvePolicy fetches the Policy a filter entry references. The
 // reference's namespace defaults to the proxy's own namespace.
 func resolvePolicy(ctx context.Context, reader client.Reader, ref *praxisv1alpha1.FilterReference, namespace string) (*praxisv1alpha1.Policy, error) {
@@ -636,9 +768,37 @@ func resolvePolicy(ctx context.Context, reader client.Reader, ref *praxisv1alpha
 }
 
 // policyConfigPath returns the file path the rendered policy filter reads
-// its document from, and the key the collected document is stored under.
+// its document from, and the key rendered.PolicyDocuments stores the
+// collected document under. The path is flat — policyMountPath joined with
+// policyDocumentKey — because the policy documents are whole-mounted from a
+// single ConfigMap and ConfigMap keys cannot contain "/", so the mounted
+// filename is path.Base(config_path) == policyDocumentKey(namespace, name).
 func policyConfigPath(namespace, name string) string {
-	return fmt.Sprintf("%s/%s/%s.yaml", policyMountPath, namespace, name)
+	return policyMountPath + "/" + policyDocumentKey(namespace, name)
+}
+
+// policyDocumentKey returns the ConfigMap key (and mounted filename) a
+// policy's document is published under. ConfigMap keys cannot contain "/",
+// so namespace and name are joined with "_"; namespaces are DNS labels and
+// cannot contain "_", so the separator is unambiguous.
+func policyDocumentKey(namespace, name string) string {
+	return fmt.Sprintf("%s_%s.yaml", namespace, name)
+}
+
+// policyConfigPathForChain is policyConfigPath for a file-referencing Policy:
+// its document resolves against the consuming chain's mount root, so the path
+// (and thus the document key and the config_path the filter reads) includes the
+// chain. A Policy shared by two chains publishes a distinct document per chain.
+func policyConfigPathForChain(chain, namespace, name string) string {
+	return policyMountPath + "/" + policyDocumentKeyForChain(chain, namespace, name)
+}
+
+// policyDocumentKeyForChain returns the per-chain ConfigMap key (and mounted
+// filename) a file-referencing Policy's document is published under. Chain,
+// namespace and name are joined with "_"; all three are DNS-1123 labels and
+// cannot contain "_", so the separator is unambiguous.
+func policyDocumentKeyForChain(chain, namespace, name string) string {
+	return fmt.Sprintf("%s_%s_%s.yaml", chain, namespace, name)
 }
 
 // applyPolicyFilterConfig copies the Policy's typed filter options into

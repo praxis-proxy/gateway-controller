@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -212,7 +213,11 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// volume or env key. Referenced Secrets are not owned by the
 	// proxy, so their creation cannot trigger a reconcile; the
 	// unresolved path requeues to poll for them.
-	if unresolved := r.resolveReferences(ctx, &proxy, rendered.Projections); len(unresolved) > 0 {
+	// Render-time unresolved references (a cross-namespace Policy declaring
+	// files, which needs an M2 copy) join the missing-object references the
+	// resolver finds, so both surface in one ResolvedRefs=false message.
+	unresolved := append(r.resolveReferences(ctx, &proxy, rendered.Projections), rendered.UnresolvedRefs...)
+	if len(unresolved) > 0 {
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeResolvedRefs,
 			Status:             metav1.ConditionFalse,
@@ -269,14 +274,15 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, outcomeServiceFamilyConflict, nil
 	}
 
-	// The config ConfigMap name is keyed on the file-mount layout, not
-	// just the config content: a filter edit that keeps the same set of
-	// mounted files hot-reloads through the existing ConfigMap, but one
-	// that changes which files a pod must mount can only take effect in
-	// a fresh pod, so it must publish under a new name and roll the
-	// Deployment rather than mutate the ConfigMap pods have already
-	// mounted.
-	layoutKey, err := mountLayoutKey(rendered.Projections)
+	// The config ConfigMap name is keyed on the pod's mount layout, not just
+	// the config content: an edit that keeps the same mounts hot-reloads through
+	// the existing ConfigMap, but one that changes which paths a pod must mount
+	// can only take effect in a fresh pod, so it must publish under a new name
+	// and roll the Deployment rather than mutate the ConfigMap pods have already
+	// mounted. The layout covers both file projections and the policy-documents
+	// volume: a file-less Policy adds no projections but still makes the pod
+	// mount that volume and the config reference a path under it.
+	layoutKey, err := mountLayoutKey(rendered.Projections, len(rendered.PolicyDocuments) > 0)
 	if err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -287,11 +293,27 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, "", fmt.Errorf("reconcile configmap: %w", err)
 	}
 
+	// Publish the policy documents the Deployment mounts before it is
+	// reconciled, so the ConfigMap exists when the pod template references
+	// it. The policy-documents ConfigMap is keyed on the same mount layout as
+	// the config ConfigMap, so a policy whose documents embed file paths rolls
+	// onto a fresh name when those paths change. An empty document set deletes
+	// the ConfigMap.
+	policiesName := policiesConfigMapName(&proxy, layoutKey)
+	if err := r.reconcilePolicyDocuments(ctx, &proxy, policiesName, rendered.PolicyDocuments); err != nil {
+		r.recorder().recordPublicationFailure(stagePolicyDocuments)
+		return ctrl.Result{}, "", fmt.Errorf("reconcile policy documents: %w", err)
+	}
+	policyDocsCMName := ""
+	if len(rendered.PolicyDocuments) > 0 {
+		policyDocsCMName = policiesName
+	}
+
 	startupRevision, err := computeStartupRevision(&proxy.Spec)
 	if err != nil {
 		return ctrl.Result{}, "", err
 	}
-	if err := r.reconcileDeployment(ctx, &proxy, startupRevision, cmName, rendered.Projections, primary); err != nil {
+	if err := r.reconcileDeployment(ctx, &proxy, startupRevision, cmName, rendered.Projections, policyDocsCMName, primary); err != nil {
 		r.recorder().recordPublicationFailure(stageDeployment)
 		return ctrl.Result{}, "", fmt.Errorf("reconcile deployment: %w", err)
 	}
@@ -300,7 +322,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// removing the one the previous generation of pods mounted; prune it
 	// once it is safe to, i.e. once the Deployment rollout that moved
 	// pods onto the new name has fully converged.
-	pendingPrune, err := r.pruneOrphanConfigMaps(ctx, &proxy, cmName)
+	pendingPrune, err := r.pruneOrphanConfigMaps(ctx, &proxy, cmName, policyDocsCMName)
 	if err != nil {
 		return ctrl.Result{}, "", fmt.Errorf("prune orphan configmaps: %w", err)
 	}
@@ -567,13 +589,13 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 }
 
 // configMapName returns the name the config ConfigMap publishes under.
-// layoutKey is the mount-layout key mountLayoutKey derives from the
-// proxy's planned file projections: empty for a proxy with no file
-// references, preserving the historical "<proxy>-config" name with no
-// churn, or a hash suffix that changes exactly when the pod-local mount
-// layout does, forcing a fresh ConfigMap (and the rollout that follows
-// from publishing a Deployment pointed at a new name) rather than
-// reusing a name whose mounted files a running pod can no longer match.
+// layoutKey is the mount-layout key mountLayoutKey derives from the proxy's
+// planned file projections and whether it mounts policy documents: empty for a
+// proxy that mounts neither, preserving the historical "<proxy>-config" name
+// with no churn, or a hash suffix that changes exactly when the pod-local mount
+// layout does, forcing a fresh ConfigMap (and the rollout that follows from
+// publishing a Deployment pointed at a new name) rather than reusing a name
+// whose mounted paths a running pod can no longer match.
 func configMapName(proxy *praxisv1alpha1.Proxy, layoutKey string) string {
 	base := proxy.Name + "-config"
 	if layoutKey == "" {
@@ -629,10 +651,67 @@ func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *praxisv
 	return err
 }
 
+// policiesConfigMapName returns the name the per-proxy policy-documents
+// ConfigMap publishes under. Like configMapName it carries the mount-layout key
+// (mountLayoutKey). The key is non-empty whenever the proxy mounts any policy
+// documents, so the name moves onto a fresh suffix when the policy-documents
+// volume appears or disappears, or when a policy's file sources change which
+// paths a pod mounts; old pods keep reading the documents that match their
+// mounts rather than hot-reloading a path they do not mount. A pure document
+// edit leaves the key unchanged, so it updates in place and hot-reloads.
+func policiesConfigMapName(proxy *praxisv1alpha1.Proxy, layoutKey string) string {
+	base := proxy.Name + "-policies"
+	if layoutKey == "" {
+		return base
+	}
+	return base + "-" + layoutKey
+}
+
+// reconcilePolicyDocuments publishes the rendered policy documents into the
+// named per-proxy policy ConfigMap: one key per referenced policy, keyed by
+// path.Base of the document's rendered config_path (policyDocumentKey), so the
+// whole-mounted ConfigMap presents each file where the policy filter reads it.
+// The Praxis policy filter re-reads config_path on hot reload, so a document
+// edit that leaves the mount layout unchanged keeps the same name (see
+// policiesConfigMapName) and updates in place without rolling the Deployment.
+// When no policies are referenced the ConfigMap is removed (ignoring NotFound).
+func (r *ProxyReconciler) reconcilePolicyDocuments(ctx context.Context, proxy *praxisv1alpha1.Proxy, name string, documents map[string]string) error {
+	if len(documents) == 0 {
+		existing := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: proxy.Namespace}}
+		if err := r.Delete(ctx, existing); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		return nil
+	}
+
+	data := make(map[string]string, len(documents))
+	for configPath, document := range documents {
+		data[path.Base(configPath)] = document
+	}
+	desired := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: proxy.Namespace,
+		},
+	}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, desired, func() error {
+		if err := ensureControlledBy(desired, proxy, schema.GroupResource{Group: "", Resource: "configmaps"}); err != nil {
+			return err
+		}
+		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
+			return err
+		}
+		setManagedByLabel(desired)
+		desired.Data = data
+		return nil
+	})
+	return err
+}
+
 // startupRevisionAnnotation changes only for settings that Praxis cannot reload.
 const startupRevisionAnnotation = "praxis.io/startup-revision"
 
-func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, primary corev1.IPFamily) error {
+func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily) error {
 	desired := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      proxy.Name,
@@ -655,7 +734,7 @@ func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxis
 		desired.Spec.Selector = &metav1.LabelSelector{
 			MatchLabels: proxyLabels(proxy),
 		}
-		desired.Spec.Template = buildPodTemplate(proxy, revision, cmName, projections, primary)
+		desired.Spec.Template = buildPodTemplate(proxy, revision, cmName, projections, policyDocsCMName, primary)
 		return nil
 	})
 	return err
@@ -695,19 +774,29 @@ func deploymentRolledOut(dep *appsv1.Deployment) bool {
 // can schedule a follow-up check; full garbage collection — reclaiming
 // every orphan regardless of age, and across proxy renames — is
 // deferred to a later milestone.
-func (r *ProxyReconciler) pruneOrphanConfigMaps(ctx context.Context, proxy *praxisv1alpha1.Proxy, keepName string) (bool, error) {
+func (r *ProxyReconciler) pruneOrphanConfigMaps(ctx context.Context, proxy *praxisv1alpha1.Proxy, keepNames ...string) (bool, error) {
 	var configMaps corev1.ConfigMapList
 	if err := r.List(ctx, &configMaps, client.InNamespace(proxy.Namespace), client.MatchingLabels{managedByLabel: managedByValue}); err != nil {
 		return false, fmt.Errorf("list configmaps: %w", err)
 	}
 
-	prefix := proxy.Name + "-config"
+	keep := make(map[string]bool, len(keepNames))
+	for _, name := range keepNames {
+		if name != "" {
+			keep[name] = true
+		}
+	}
+	// Both the layout-keyed config ConfigMaps and the layout-keyed policy
+	// ConfigMaps leave a prior-revision name behind when the mount layout
+	// changes; both are reclaimed here once the rollout onto the kept names has
+	// converged.
+	prefixes := []string{proxy.Name + "-config", proxy.Name + "-policies"}
 	var orphans []corev1.ConfigMap
 	for _, cm := range configMaps.Items {
-		if cm.Name == keepName {
+		if keep[cm.Name] {
 			continue
 		}
-		if !strings.HasPrefix(cm.Name, prefix) {
+		if !strings.HasPrefix(cm.Name, prefixes[0]) && !strings.HasPrefix(cm.Name, prefixes[1]) {
 			continue
 		}
 		if !metav1.IsControlledBy(&cm, proxy) {
@@ -779,8 +868,8 @@ func setManagedByLabel(obj metav1.Object) {
 // stored object on every reconcile and churn Deployment updates;
 // TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate simulates
 // the server's defaulting and fails if an unchanged reconcile writes.
-func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, primary corev1.IPFamily) corev1.PodTemplateSpec {
-	volumes, mounts := buildVolumes(proxy, cmName, projections)
+func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily) corev1.PodTemplateSpec {
+	volumes, mounts := buildVolumes(proxy, cmName, projections, policyDocsCMName)
 	gracePeriod := defaultTerminationGracePeriod
 	container := corev1.Container{
 		Name:                     containerName,
@@ -818,7 +907,7 @@ func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, proj
 	}
 }
 
-func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sourceProjection) ([]corev1.Volume, []corev1.VolumeMount) {
+func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sourceProjection, policyDocsCMName string) ([]corev1.Volume, []corev1.VolumeMount) {
 	// The API server defaults an unset ConfigMap or Secret volume
 	// defaultMode to 0644 on the stored template; emit it explicitly so
 	// an unchanged reconcile does not clear it and send a Deployment
@@ -892,6 +981,30 @@ func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sour
 		mounts = append(mounts, corev1.VolumeMount{
 			Name:      volName,
 			MountPath: proj.Path,
+			ReadOnly:  true,
+		})
+	}
+
+	// One read-only volume whole-mounting the per-proxy policy documents
+	// ConfigMap (no Items) at policyMountPath, present only when the proxy
+	// references at least one Policy. A document edit that leaves the mount
+	// layout unchanged reuses the same ConfigMap name and updates in place
+	// (hot reload); a change that moves which file a pod mounts rolls onto a
+	// new name (see policiesConfigMapName), as does crossing the has-policies
+	// boundary.
+	if policyDocsCMName != "" {
+		volumes = append(volumes, corev1.Volume{
+			Name: policyVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				ConfigMap: &corev1.ConfigMapVolumeSource{
+					LocalObjectReference: corev1.LocalObjectReference{Name: policyDocsCMName},
+					DefaultMode:          defaultMode,
+				},
+			},
+		})
+		mounts = append(mounts, corev1.VolumeMount{
+			Name:      policyVolumeName,
+			MountPath: policyMountPath,
 			ReadOnly:  true,
 		})
 	}
