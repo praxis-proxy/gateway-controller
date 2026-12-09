@@ -122,29 +122,43 @@ type FileSourceRef struct {
 	Key *string `json:"key,omitempty"`
 }
 
-// DefinitionStatus is the shared status for Policy.
+// DefinitionStatus is the shared status for Policy. Its fields have two
+// writers: the policy controller owns observedGeneration,
+// effectiveRevision, usedBy, and the Accepted condition; the proxy
+// controller claims renders in programmedBy and the Programmed
+// condition, and the policy controller prunes programmedBy entries
+// whose proxy no longer references the policy.
 type DefinitionStatus struct {
 	// observedGeneration is the latest generation inspected by this resource's controller.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
-	// effectiveRevision is a digest of this definition and its resolved transitive inputs.
+	// effectiveRevision is a digest of the spec, computed by the policy controller.
+	// It identifies spec content — two policies with identical specs share a
+	// revision, and reverting an edit restores it — independently of the
+	// metadata generation counter.
 	// +optional
 	EffectiveRevision string `json:"effectiveRevision,omitempty"`
 
-	// usedBy lists the proxies that reference this definition.
+	// usedBy lists the proxies that reference this definition, computed by the
+	// policy controller from proxy specs whether or not those proxies have published.
 	// Each entry is "namespace/name" of a Proxy.
 	// +optional
 	// +listType=set
 	UsedBy []string `json:"usedBy,omitempty"`
 
-	// programmedBy lists the proxies that have rendered this definition into their published config.
-	// Each entry is "namespace/name" of a Proxy.
+	// programmedBy lists the proxies whose published configuration renders this
+	// definition. The proxy controller adds an entry when it publishes a render;
+	// the policy controller prunes entries whose proxy no longer references the
+	// policy. Each entry is "namespace/name" of a Proxy.
 	// +optional
 	// +listType=set
 	ProgrammedBy []string `json:"programmedBy,omitempty"`
 
-	// conditions report Accepted (valid specification) and ResolvedRefs (available and authorized dependencies).
+	// conditions report Accepted, set by the policy controller when the document
+	// parses as YAML, and Programmed, set True by the proxy controller when a
+	// published proxy configuration renders this definition and set False by
+	// either controller when no referencing proxy renders it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional

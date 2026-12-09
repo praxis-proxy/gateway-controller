@@ -232,53 +232,37 @@ type InsecureOptions struct {
 	AllowPublicAdmin *bool `json:"allowPublicAdmin,omitempty"`
 }
 
-// ProxyStatus reports published and serving revision state.
+// ProxyStatus reports published and serving revision state. Every field
+// is written by the proxy controller alone.
 type ProxyStatus struct {
-	// observedGeneration is the latest proxy generation inspected.
+	// observedGeneration is the latest proxy generation this controller inspected,
+	// set at the start of every reconcile on every path. Each condition additionally
+	// carries the generation its own stage last computed, which can be older than
+	// this value when a later stage failed and the condition was retained.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
 	// desiredRevision identifies the rendered config and runtime image/environment inputs.
+	// It is set once rendering and reference resolution succeed, before children are
+	// written: it records intent, so it can differ from publishedRevision while a
+	// publish is failing or in flight.
 	// +optional
 	DesiredRevision string `json:"desiredRevision,omitempty"`
 
 	// publishedRevision identifies the config and workload successfully written for this proxy.
+	// It is assigned only after the ConfigMap, Deployment, and Service writes all succeed.
 	// It does not acknowledge that running processes have reloaded the config.
 	// +optional
 	PublishedRevision string `json:"publishedRevision,omitempty"`
 
-	// servingReplicas is the number of ready replicas reported by the Deployment.
-	// It does not confirm that those replicas have loaded desiredRevision.
+	// servingReplicas is the number of ready replicas reported by the Deployment,
+	// the machine-readable counterpart of the Ready condition. It does not confirm
+	// that those replicas have loaded desiredRevision.
 	// +optional
 	ServingReplicas int32 `json:"servingReplicas,omitempty"`
 
-	// listeners reports per-listener results and assembled chain order.
-	// +optional
-	Listeners []ListenerStatus `json:"listeners,omitempty"`
-
-	// availableFilters lists filter types reported by all serving replicas.
-	// +optional
-	AvailableFilters []string `json:"availableFilters,omitempty"`
-
 	// conditions report Accepted, ResolvedRefs, Programmed, and Ready.
 	// Ready reports desired workload readiness, not acknowledgement of a config reload.
-	// +listType=map
-	// +listMapKey=type
-	// +optional
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
-}
-
-// ListenerStatus reports a single listener's status and chain order.
-type ListenerStatus struct {
-	// name is the listener name from spec.
-	// +kubebuilder:validation:Required
-	Name string `json:"name"`
-
-	// chainOrder lists attached chain identifiers (namespace/name) in effective pipeline order.
-	// +optional
-	ChainOrder []string `json:"chainOrder,omitempty"`
-
-	// conditions report Programmed and Ready for this listener.
 	// +listType=map
 	// +listMapKey=type
 	// +optional

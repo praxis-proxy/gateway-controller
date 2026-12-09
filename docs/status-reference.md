@@ -53,19 +53,21 @@ Every reason the proxy controller writes, and what it claims:
 | `ResolvedRefs` | `False` | `ValidationError` | The spec failed validation (set together with the other conditions). |
 | `Programmed` | `True` | `ConfigPublished` | The ConfigMap, Deployment, and Service writes all succeeded. `publishedRevision` was assigned. |
 | `Programmed` | `False` | `ServiceFamilyConflict` | A `bindAddress` change conflicts with the IP families the existing Service retains; the change is rejected before anything is published. |
+| `Programmed` | `False` | `ConfigMapSizeLimitExceeded` | The rendered native configuration or the collected policy documents exceed the ConfigMap admission limit; the publication is rejected before any child is written, so the previously published configuration and its `publishedRevision` are retained. |
 | `Programmed` | `False` | `ValidationError` | The spec failed validation (set together with the other conditions). |
 | `Ready` | `True` | `DeploymentReady` | The Deployment rolled out the startup revision: replicas, updated replicas, and ready replicas all equal the desired count. |
 | `Ready` | `False` | `NoReadyReplicas` | The Deployment is missing, or zero of the desired replicas are ready. |
 | `Ready` | `False` | `RollingOut` | A rollout is in progress: some replicas are updated/ready but the rollout is not complete. |
 | `Ready` | `False` | `ValidationError` | The spec failed validation (set together with the other conditions). |
 
-Per-listener conditions (`status.listeners[].conditions`) currently carry only
-`Programmed`:
-
-| Condition | Status | Reason | Claims |
-|---|---|---|---|
-| `Programmed` | `True` | `Programmed` | This listener was rendered into the published configuration. |
-| `Programmed` | `False` | `ValidationError` | The spec failed validation; the message names the validation errors. |
+Per-listener conditions were removed from the schema: the per-listener
+`Programmed` condition duplicated the top-level `Programmed` condition on
+every path it was written (True for every listener when the proxy published,
+False with the same `ValidationError` message when validation failed), and
+`chainOrder` was a verbatim copy of `spec.listeners[].filterChains`. Which
+listener failed is reported in the top-level condition messages, which name
+the listener ("listener %q: ..."). The apiserver prunes both fields from a
+status submitted with them.
 
 ### What each failure path writes
 
@@ -80,29 +82,40 @@ until the next reconcile. Read the conditions together.
 
 | Path | Conditions written | Other conditions |
 |---|---|---|
-| Spec invalid (`ValidationError`) | All four set `False`; listener `Programmed` set `False` | — |
+| Spec invalid (`ValidationError`) | All four set `False` | — |
 | Render failed (`ConfigRenderError`) | `Accepted=False`, `ResolvedRefs=False` | `Programmed`, `Ready` retain previous values |
 | Unresolved Secret (`UnresolvedRefs`) | `ResolvedRefs=False` | `Accepted=True` (set for this generation before the check); `Programmed`, `Ready` retain previous values |
+| Oversized output (`ConfigMapSizeLimitExceeded`) | `Programmed=False` | `Accepted=True`, `ResolvedRefs=True` from this generation; `Ready` retains previous value. `desiredRevision` records the rejected render; `publishedRevision` is retained. |
 | Family conflict (`ServiceFamilyConflict`) | `Programmed=False` | `Accepted=True`, `ResolvedRefs=True` from this generation; `Ready` retains previous value |
 | Success | All four recomputed | — |
 
-On the validation, render, unresolved-reference, and family-conflict paths the
-reconcile does **not** requeue on error: the status is the report, and the next
-reconcile comes from the next spec change, the Policy event path (creating,
-editing, or deleting a referenced Policy enqueues every referencing proxy),
-or, for unresolved references, the 30-second poll. Unexpected errors (API
-failures) are returned to the workqueue and retried with backoff.
+On the validation, render, unresolved-reference, oversized-output, and
+family-conflict paths the reconcile does **not** requeue on error: the status
+is the report, and the next reconcile comes from the next spec change, the
+Policy event path (creating, editing, or deleting a referenced Policy
+enqueues every referencing proxy), or, for unresolved references, the
+30-second poll. Unexpected errors (API failures) are returned to the
+workqueue and retried with backoff.
 
 ### Status fields
 
 | Field | Writer | Meaning |
 |---|---|---|
-| `observedGeneration` | proxy controller | The generation this reconcile inspected. Set at the start of every reconcile, on every path. |
+| `observedGeneration` | proxy controller | The generation this reconcile inspected. Set at the start of every reconcile, on every path. Not redundant with the per-condition `observedGeneration`: the per-condition value is stage-scoped (a condition retained through a later stage's failure carries the generation it was computed for), while the top-level value reports the generation the reconcile started from. |
 | `desiredRevision` | proxy controller | A 12-hex-character digest of the rendered configuration, image, and `secretEnv` — the inputs the revision identifies. Set once rendering and reference resolution succeed, **before** children are written: it records intent. |
-| `publishedRevision` | proxy controller | The digest assigned only after the ConfigMap, Deployment, and Service writes all succeeded. Records completed publishes, never partial ones. |
-| `servingReplicas` | proxy controller | Ready replicas reported by the Deployment (`0` when the Deployment is missing). |
-| `listeners` | proxy controller | Per-listener status: `name`, `chainOrder` (the chain names this listener executes, in pipeline order), and conditions. Rebuilt on each successful reconcile. |
-| `availableFilters` | — | **Not populated in this version.** No controller writes it; treat it as reserved. |
+| `publishedRevision` | proxy controller | The digest assigned only after the ConfigMap, Deployment, and Service writes all succeeded. Records completed publishes, never partial ones. `desiredRevision` differing from `publishedRevision` is the publication-drift signal: the spec rendered, but the publish has not completed. |
+| `servingReplicas` | proxy controller | Ready replicas reported by the Deployment (`0` when the Deployment is missing). Kept alongside the `Ready` condition deliberately: `Ready` is the boolean gate whose message is human-oriented, while `servingReplicas` is the numeric signal automation can read without parsing condition messages. |
+
+`status.listeners` (per-listener `Programmed` conditions and `chainOrder`)
+and `status.availableFilters` were removed. Neither carried information
+beyond the spec and the top-level conditions: `chainOrder` copied
+`spec.listeners[].filterChains` verbatim, the per-listener conditions
+mirrored the top-level `Programmed` condition on every path, and
+`availableFilters` had no writer at all — populating it needs the runtime
+filter catalog (tracked in
+[#83](https://github.com/praxis-proxy/gateway-controller/issues/83), blocked
+upstream), so it can return with real semantics when that lands. The
+apiserver prunes both fields from a stored status on its next write.
 
 These are values on the reconcile path: each is set in memory when its stage
 runs, and the stored status carries it only once that path's status patch
@@ -159,7 +172,7 @@ proxies.
 | Field | Writer | Meaning |
 |---|---|---|
 | `observedGeneration` | policy controller | The generation this policy reconcile inspected. |
-| `effectiveRevision` | policy controller | A 12-hex-character digest of the policy spec. |
+| `effectiveRevision` | policy controller | A 12-hex-character digest of the policy spec. A content identity, not a diagnosis: two policies with identical specs share a revision, and reverting an edit restores it, independently of the metadata generation counter. Nothing in this controller consumes it; it is exposed for tooling that needs to correlate spec content. |
 | `usedBy` | policy controller | `namespace/name` of every Proxy whose spec references this policy — computed from the specs, whether or not those proxies have published. Sorted. |
 | `programmedBy` | proxy controller (claims), policy controller (prunes) | `namespace/name` of every Proxy whose **published** configuration renders this policy. Sorted. `usedBy` and `programmedBy` differ by publication: a proxy that references but has not (yet) published appears in `usedBy` only. Entries whose proxy no longer references the policy are pruned by the policy controller, so the two fields cannot disagree about who references the policy. |
 

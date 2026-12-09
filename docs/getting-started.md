@@ -107,7 +107,7 @@ rollout — each stage reporting into status, in this order:
 $ kubectl -n praxis-demo get proxy demo -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 Accepted      True  Valid           Proxy specification is valid
 ResolvedRefs  True  ResolvedRefs    All references resolved
-Programmed    True  ConfigPublished Configuration rendered to ConfigMap
+Programmed    True  ConfigPublished Configuration published to ConfigMap, Deployment, and Service
 Ready         True  DeploymentReady 1/1 replicas ready
 ```
 

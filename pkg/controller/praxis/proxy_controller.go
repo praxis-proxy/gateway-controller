@@ -139,15 +139,6 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 				ObservedGeneration: proxy.Generation,
 			})
 		}
-		for i := range proxy.Status.Listeners {
-			apimeta.SetStatusCondition(&proxy.Status.Listeners[i].Conditions, metav1.Condition{
-				Type:               praxisv1alpha1.ConditionTypeProgrammed,
-				Status:             metav1.ConditionFalse,
-				Reason:             "ValidationError",
-				Message:            message,
-				ObservedGeneration: proxy.Generation,
-			})
-		}
 		if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
 			return ctrl.Result{}, "", err
 		}
@@ -353,11 +344,10 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		Type:               praxisv1alpha1.ConditionTypeProgrammed,
 		Status:             metav1.ConditionTrue,
 		Reason:             "ConfigPublished",
-		Message:            "Configuration rendered to ConfigMap",
+		Message:            "Configuration published to ConfigMap, Deployment, and Service",
 		ObservedGeneration: proxy.Generation,
 	})
 
-	proxy.Status.Listeners = buildListenerStatus(&proxy)
 	if err := r.updateReadyStatus(ctx, &proxy); err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -1366,30 +1356,6 @@ func retainNodePorts(ports []corev1.ServicePort, allocated map[string]int32) {
 			ports[i].NodePort = nodePort
 		}
 	}
-}
-
-func buildListenerStatus(proxy *praxisv1alpha1.Proxy) []praxisv1alpha1.ListenerStatus {
-	existing := make(map[string][]metav1.Condition, len(proxy.Status.Listeners))
-	for _, ls := range proxy.Status.Listeners {
-		existing[ls.Name] = ls.Conditions
-	}
-	statuses := make([]praxisv1alpha1.ListenerStatus, 0, len(proxy.Spec.Listeners))
-	for _, listener := range proxy.Spec.Listeners {
-		ls := praxisv1alpha1.ListenerStatus{
-			Name:       listener.Name,
-			ChainOrder: listener.FilterChains,
-			Conditions: existing[listener.Name],
-		}
-		apimeta.SetStatusCondition(&ls.Conditions, metav1.Condition{
-			Type:               praxisv1alpha1.ConditionTypeProgrammed,
-			Status:             metav1.ConditionTrue,
-			Reason:             "Programmed",
-			Message:            fmt.Sprintf("Listener %q programmed", listener.Name),
-			ObservedGeneration: proxy.Generation,
-		})
-		statuses = append(statuses, ls)
-	}
-	return statuses
 }
 
 func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *praxisv1alpha1.Proxy) error {

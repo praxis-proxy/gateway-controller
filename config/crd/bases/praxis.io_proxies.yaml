@@ -752,14 +752,10 @@ spec:
               rule: '!has(self.serviceAccountTokens) || size(self.serviceAccountTokens)
                 == 0 || has(self.serviceAccountName)'
           status:
-            description: ProxyStatus reports published and serving revision state.
+            description: |-
+              ProxyStatus reports published and serving revision state. Every field
+              is written by the proxy controller alone.
             properties:
-              availableFilters:
-                description: availableFilters lists filter types reported by all serving
-                  replicas.
-                items:
-                  type: string
-                type: array
               conditions:
                 description: |-
                   conditions report Accepted, ResolvedRefs, Programmed, and Ready.
@@ -823,104 +819,31 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               desiredRevision:
-                description: desiredRevision identifies the rendered config and runtime
-                  image/environment inputs.
+                description: |-
+                  desiredRevision identifies the rendered config and runtime image/environment inputs.
+                  It is set once rendering and reference resolution succeed, before children are
+                  written: it records intent, so it can differ from publishedRevision while a
+                  publish is failing or in flight.
                 type: string
-              listeners:
-                description: listeners reports per-listener results and assembled
-                  chain order.
-                items:
-                  description: ListenerStatus reports a single listener's status and
-                    chain order.
-                  properties:
-                    chainOrder:
-                      description: chainOrder lists attached chain identifiers (namespace/name)
-                        in effective pipeline order.
-                      items:
-                        type: string
-                      type: array
-                    conditions:
-                      description: conditions report Programmed and Ready for this
-                        listener.
-                      items:
-                        description: Condition contains details for one aspect of
-                          the current state of this API Resource.
-                        properties:
-                          lastTransitionTime:
-                            description: |-
-                              lastTransitionTime is the last time the condition transitioned from one status to another.
-                              This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
-                            format: date-time
-                            type: string
-                          message:
-                            description: |-
-                              message is a human readable message indicating details about the transition.
-                              This may be an empty string.
-                            maxLength: 32768
-                            type: string
-                          observedGeneration:
-                            description: |-
-                              observedGeneration represents the .metadata.generation that the condition was set based upon.
-                              For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
-                              with respect to the current state of the instance.
-                            format: int64
-                            minimum: 0
-                            type: integer
-                          reason:
-                            description: |-
-                              reason contains a programmatic identifier indicating the reason for the condition's last transition.
-                              Producers of specific condition types may define expected values and meanings for this field,
-                              and whether the values are considered a guaranteed API.
-                              The value should be a CamelCase string.
-                              This field may not be empty.
-                            maxLength: 1024
-                            minLength: 1
-                            pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
-                            type: string
-                          status:
-                            description: status of the condition, one of True, False,
-                              Unknown.
-                            enum:
-                            - "True"
-                            - "False"
-                            - Unknown
-                            type: string
-                          type:
-                            description: type of condition in CamelCase or in foo.example.com/CamelCase.
-                            maxLength: 316
-                            pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
-                            type: string
-                        required:
-                        - lastTransitionTime
-                        - message
-                        - reason
-                        - status
-                        - type
-                        type: object
-                      type: array
-                      x-kubernetes-list-map-keys:
-                      - type
-                      x-kubernetes-list-type: map
-                    name:
-                      description: name is the listener name from spec.
-                      type: string
-                  required:
-                  - name
-                  type: object
-                type: array
               observedGeneration:
-                description: observedGeneration is the latest proxy generation inspected.
+                description: |-
+                  observedGeneration is the latest proxy generation this controller inspected,
+                  set at the start of every reconcile on every path. Each condition additionally
+                  carries the generation its own stage last computed, which can be older than
+                  this value when a later stage failed and the condition was retained.
                 format: int64
                 type: integer
               publishedRevision:
                 description: |-
                   publishedRevision identifies the config and workload successfully written for this proxy.
+                  It is assigned only after the ConfigMap, Deployment, and Service writes all succeed.
                   It does not acknowledge that running processes have reloaded the config.
                 type: string
               servingReplicas:
                 description: |-
-                  servingReplicas is the number of ready replicas reported by the Deployment.
-                  It does not confirm that those replicas have loaded desiredRevision.
+                  servingReplicas is the number of ready replicas reported by the Deployment,
+                  the machine-readable counterpart of the Ready condition. It does not confirm
+                  that those replicas have loaded desiredRevision.
                 format: int32
                 type: integer
             type: object

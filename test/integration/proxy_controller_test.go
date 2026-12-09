@@ -13,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -444,7 +445,7 @@ var _ = Describe("Proxy Controller", func() {
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 
-	It("should set ResolvedRefs and populate listener status", func(ctx context.Context) {
+	It("should set ResolvedRefs condition for a valid proxy", func(ctx context.Context) {
 		proxy := validProxy("resolved")
 		createProxy(ctx, proxy)
 
@@ -454,9 +455,20 @@ var _ = Describe("Proxy Controller", func() {
 			cond := meta.FindStatusCondition(got.Status.Conditions, praxisv1alpha1.ConditionTypeResolvedRefs)
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
-			gom.Expect(got.Status.Listeners).To(HaveLen(1))
-			gom.Expect(got.Status.Listeners[0].Name).To(Equal("http"))
-			gom.Expect(got.Status.Listeners[0].ChainOrder).To(Equal([]string{"main"}))
+			gom.Expect(cond.Reason).To(Equal("ResolvedRefs"))
+			// The listener status array and availableFilters were removed
+			// from the schema: reading the object back as raw JSON proves
+			// neither the controller nor the apiserver produces them, so a
+			// stored status cannot silently regain the removed fields.
+			raw := &unstructured.Unstructured{}
+			raw.SetGroupVersionKind(praxisv1alpha1.GroupVersion.WithKind("Proxy"))
+			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), raw)).To(Succeed())
+			_, foundListeners, err := unstructured.NestedFieldNoCopy(raw.Object, "status", "listeners")
+			gom.Expect(err).NotTo(HaveOccurred())
+			gom.Expect(foundListeners).To(BeFalse(), "status.listeners must not be present")
+			_, foundFilters, err := unstructured.NestedFieldNoCopy(raw.Object, "status", "availableFilters")
+			gom.Expect(err).NotTo(HaveOccurred())
+			gom.Expect(foundFilters).To(BeFalse(), "status.availableFilters must not be present")
 		}).WithContext(ctx).WithTimeout(proxyReconcileTimeout).Should(Succeed())
 	})
 

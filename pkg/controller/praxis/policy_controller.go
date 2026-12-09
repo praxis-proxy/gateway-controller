@@ -110,7 +110,7 @@ func (r *PolicyReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctr
 			Type:               praxisv1alpha1.ConditionTypeAccepted,
 			Status:             metav1.ConditionTrue,
 			Reason:             "Valid",
-			Message:            "Policy definition is valid",
+			Message:            "Policy document parses as YAML",
 			ObservedGeneration: policy.Generation,
 		})
 	}
