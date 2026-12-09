@@ -15,6 +15,8 @@ gateway runtime needs.
   reason, and what status does and does not claim.
 - [Operations](docs/operations.md) — the reload/rollout/scale matrix, rollback,
   unresolved-reference polling, RBAC and security posture, known limitations.
+- [Guides](docs/guides/) — worked examples: file dependencies for filters and
+  Policies, and listener TLS certificates and their rotation.
 - [Design docs](docs/design/) — the AI Gateway layer and forward-looking
   proposals.
 

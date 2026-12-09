@@ -3,6 +3,7 @@ package praxis
 import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -20,9 +21,13 @@ import (
 // unlabeled or foreign objects as absent — so ensureControlledBy
 // can still refuse a foreign object occupying a child name, and
 // clusterPrimaryIPFamily can still read the unlabeled
-// default/kubernetes Service. Secrets are never cached, and the
-// get-only RBAC grant makes a regressed Secret informer fail its
-// list/watch loudly.
+// default/kubernetes Service.
+//
+// Secret contents are never cached. The only Secret informer is the
+// proxy controller's metadata-only watch, which holds no Data, and
+// DisableFor keeps typed reads off the cache entirely. Metadata alone
+// is not safe to cache unfiltered, so the Secret entry below strips
+// annotations (see stripSecretMetadata).
 //
 // Direct reads are apiserver load: a few GETs per reconcile, one
 // per Secret, and a 30s poll per unresolved reference. Pre-label
@@ -36,7 +41,8 @@ import (
 // controller consumes: the owned child types carry the managed-by
 // label and are cached only for event delivery (Owns triggers); the
 // custom resources stay unscoped because their count is the
-// controller's own usage.
+// controller's own usage. The Secret entry carries no selector — it
+// configures the metadata-only watch rather than scoping it.
 func CacheOptions() cache.Options {
 	managedBy := labels.SelectorFromSet(labels.Set{
 		managedByLabel: managedByValue,
@@ -46,15 +52,34 @@ func CacheOptions() cache.Options {
 			&corev1.ConfigMap{}:  {Label: managedBy},
 			&appsv1.Deployment{}: {Label: managedBy},
 			&corev1.Service{}:    {Label: managedBy},
+			&corev1.Secret{}:     {Transform: stripSecretMetadata},
 		},
 	}
 }
 
+// stripManagedFields is controller-runtime's own managed-fields strip,
+// kept rather than reimplemented because it carries a nil guard for
+// kubernetes#124337.
+var stripManagedFields = cache.TransformStripManagedFields()
+
+// stripSecretMetadata drops a cached Secret's annotations and
+// managedFields. An annotation can hold the Secret's own contents:
+// kubectl apply records the whole object, base64 data included, in
+// kubectl.kubernetes.io/last-applied-configuration, so a metadata
+// informer that kept annotations would cache private keys. Objects
+// the accessor cannot read (cache tombstones) pass through unchanged.
+func stripSecretMetadata(obj any) (any, error) {
+	if accessor, err := apimeta.Accessor(obj); err == nil && accessor.GetAnnotations() != nil {
+		accessor.SetAnnotations(nil)
+	}
+	return stripManagedFields(obj)
+}
+
 // ClientOptions disables cache-backed reads for the types the
-// reconcilers must see live: referenced Secrets (never cached, no
-// informer exists for them) and the owned children (whose scoped
-// cache hides unlabeled and foreign objects). Writes always go to the
-// API server; only reads are affected.
+// reconcilers must see live: referenced Secrets (whose only informer
+// is metadata-only and holds no Data) and the owned children (whose
+// scoped cache hides unlabeled and foreign objects). Writes always go
+// to the API server; only reads are affected.
 func ClientOptions() client.Options {
 	return client.Options{
 		Cache: &client.CacheOptions{

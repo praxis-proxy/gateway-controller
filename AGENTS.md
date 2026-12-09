@@ -142,10 +142,10 @@ When modifying controllers or adding new ones:
   praxis controllers use, as a side effect of its own registration, so
   do not install them separately
 - `ProxyReconciler` needs an `APIReader` as well as a `Client`:
-  referenced Secrets are read uncached, because this controller requests
-  only `get` on Secrets and a cached read would start an informer whose
-  list/watch is denied. `AddToManager` supplies it; tests must pass one
-  too or the Secret path nil-panics
+  referenced Secret contents are read uncached. The Secret watch is
+  `PartialObjectMetadata`, so the cache holds no `Data`, and Secrets
+  stay in `ClientOptions.DisableFor`. `AddToManager` supplies the
+  `APIReader`; tests must pass one too or the Secret path nil-panics
 
 **Status updates:**
 - Use `Patch` with `client.MergeFrom(resource.DeepCopy())` instead of `Update`

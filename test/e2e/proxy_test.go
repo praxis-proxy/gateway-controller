@@ -372,9 +372,17 @@ func proxyServiceBody(ctx context.Context, key client.ObjectKey, port int32) (st
 	return string(body), nil
 }
 
-func proxyPodRestarts(ctx context.Context, namespace string) (map[types.UID]map[string]int32, error) {
+// proxyPodRestarts returns the per-container restart counts of the pods in
+// namespace, keyed by pod UID, narrowed by any opts the caller adds. An
+// identical map across two snapshots rules out both a rollout (new UIDs) and
+// a restart in place (higher counts). Pass a label selector when the
+// namespace also holds pods the test creates itself, such as curl clients.
+func proxyPodRestarts(
+	ctx context.Context, namespace string, opts ...client.ListOption,
+) (map[types.UID]map[string]int32, error) {
 	pods := &corev1.PodList{}
-	if err := k8sClient.List(ctx, pods, client.InNamespace(namespace)); err != nil {
+	listOpts := append([]client.ListOption{client.InNamespace(namespace)}, opts...)
+	if err := k8sClient.List(ctx, pods, listOpts...); err != nil {
 		return nil, fmt.Errorf("list Proxy pods: %w", err)
 	}
 	restarts := make(map[types.UID]map[string]int32)

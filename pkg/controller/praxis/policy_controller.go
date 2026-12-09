@@ -9,6 +9,7 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,6 +32,11 @@ const IndexPolicyRef = ".spec.filterChains.policyRef"
 // configuration. The proxy controller lists against it to find
 // policies it must remove itself from when a reference is dropped.
 const IndexProgrammedBy = ".status.programmedBy"
+
+// IndexTLSSecretRef indexes Proxy objects by the "namespace/name" keys
+// of the TLS certificate Secrets their listeners reference, so a Secret
+// event maps to its proxies without scanning every proxy.
+const IndexTLSSecretRef = ".spec.listeners.tls.certificateRef"
 
 type PolicyReconciler struct {
 	client.Client
@@ -196,6 +202,9 @@ func SetupIndexes(ctx context.Context, indexer client.FieldIndexer) error {
 	if err := indexer.IndexField(ctx, &praxisv1alpha1.Proxy{}, IndexPolicyRef, extractPolicyRefs); err != nil {
 		return fmt.Errorf("index proxy policy refs: %w", err)
 	}
+	if err := indexer.IndexField(ctx, &praxisv1alpha1.Proxy{}, IndexTLSSecretRef, extractTLSSecretRefs); err != nil {
+		return fmt.Errorf("index proxy tls secret refs: %w", err)
+	}
 	if err := indexer.IndexField(ctx, &praxisv1alpha1.Policy{}, IndexProgrammedBy, extractProgrammedBy); err != nil {
 		return fmt.Errorf("index policy programmedBy: %w", err)
 	}
@@ -210,6 +219,31 @@ func extractPolicyRefs(obj client.Object) []string {
 	var refs []string
 	for _, nn := range referencedPolicyKeys(proxy) {
 		refs = append(refs, nn.String())
+	}
+	return refs
+}
+
+// extractTLSSecretRefs returns the "namespace/name" keys of the TLS
+// certificate Secrets a proxy's listeners reference, deduplicated so a
+// certificate shared by several listeners indexes once.
+func extractTLSSecretRefs(obj client.Object) []string {
+	proxy, ok := obj.(*praxisv1alpha1.Proxy)
+	if !ok {
+		return nil
+	}
+	var refs []string
+	for i := range proxy.Spec.Listeners {
+		listener := &proxy.Spec.Listeners[i]
+		if listener.TLS == nil {
+			continue
+		}
+		key := types.NamespacedName{
+			Namespace: proxy.Namespace,
+			Name:      listener.TLS.CertificateRef.Name,
+		}.String()
+		if !slices.Contains(refs, key) {
+			refs = append(refs, key)
+		}
 	}
 	return refs
 }

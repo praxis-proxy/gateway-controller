@@ -9,6 +9,7 @@ import (
 	. "github.com/onsi/gomega"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
@@ -19,6 +20,10 @@ import (
 var (
 	k8sClient client.Client
 	mgrClient client.Client
+	// mgrCache is the manager's cache, read directly by specs that
+	// assert what the informers hold rather than what the API server
+	// returns.
+	mgrCache cache.Cache
 	// metricsURL is the suite manager's metrics endpoint, scraped by
 	// the metrics spec.
 	metricsURL string
@@ -79,6 +84,7 @@ func TestIntegration(t *testing.T) {
 	}
 
 	mgrClient = mgr.GetClient()
+	mgrCache = mgr.GetCache()
 
 	RunSpecs(t, "Integration Suite")
 }

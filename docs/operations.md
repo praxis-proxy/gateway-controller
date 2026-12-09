@@ -70,12 +70,14 @@ the Proxy spec instead.
 
 ## Unresolved references
 
-Referenced Secrets and file sources are not watched. While a reference is
-unresolved, the reconcile polls for it every 30 seconds; after a successful
-reconcile no poll is scheduled, so a Secret or file source deleted later is
-unnoticed until another
-event triggers a reconcile — `ResolvedRefs=True` goes stale in the
-meantime. Policies are watched: their create, edit, deletion, and
+Listener certificate Secrets are watched: creating, updating or deleting one
+enqueues every proxy whose listeners reference it, so both recovery and
+regression are reported without waiting for a poll. Other referenced Secrets
+(`secretEnv`, file sources) and file-source ConfigMaps are not watched. While
+one of those references is unresolved, the reconcile polls for it every 30
+seconds; after a successful reconcile no poll is scheduled, so a source
+deleted later is unnoticed until another event triggers a reconcile —
+`ResolvedRefs=True` goes stale in the meantime. Policies are watched: their create, edit, deletion, and
 recreation events enqueue the referencing proxies. Proxy updates that
 change only `.status` reconcile nothing: the proxy controller filters
 them out, and the policy controller's Proxy watch enqueues policies
@@ -131,17 +133,29 @@ controller's markers) grants exactly:
 | `proxies/status`, `policies/status` | get, update, patch |
 | `proxies/finalizers` | update |
 | `configmaps`, `services`, `deployments` | get, list, watch, create, update, patch, delete |
-| `secrets` | **get only** — never list or watch |
+| `secrets` | get, list, watch — read only; never create, update, label or delete |
 
 The access posture behind those grants:
 
-- **Secrets are never cached.** Each reference resolves as one direct `Get`;
-  no Secret informer ever starts, so no cluster-wide Secret watch runs in the
-  manager. The get-only RBAC grant makes a regressed Secret informer fail its
-  list/watch loudly.
+- **Secret contents are never cached.** Each reference resolves as one direct
+  `Get` through the uncached reader. The manager does run one cluster-wide
+  Secret watch, for listener certificate rotation, but it is metadata-only
+  (`PartialObjectMetadata`): the informer holds names, namespaces, labels and
+  resource versions, never `data`. A cache transform additionally strips
+  annotations and managed fields, because `kubectl apply` records the whole
+  object — `data` included — in
+  `kubectl.kubernetes.io/last-applied-configuration`.
+- **The Secret watch is unfiltered**, so it caches metadata for every Secret in
+  the cluster and wakes the controller on every Secret write. No selector can
+  describe the set a listener may reference: the Secrets are user-owned, so the
+  controller cannot label them, and selecting on `type=kubernetes.io/tls` would
+  drop events for the Opaque Secrets that reference resolution accepts today.
+  The fan-out of each event is bounded by the certificate field index below,
+  which maps an unreferenced Secret to no proxies.
 - **Child caches are label-scoped** on `app.kubernetes.io/managed-by:
-  gateway-controller`, bounding each informer to this controller's children
-  (three per Proxy). Owned children, Secrets, and file-source ConfigMaps
+  gateway-controller`, bounding those informers to this controller's children
+  (three per Proxy) — the Secret metadata watch above is the one informer that
+  is not bounded this way. Owned children, Secrets, and file-source ConfigMaps
   are read through the direct client because the scoped cache reports
   unlabeled or foreign objects as
   absent — which also keeps the adoption guard and the
@@ -149,8 +163,8 @@ The access posture behind those grants:
 - **Proxy and Policy informers stay unscoped** — their count is the
   controller's own usage.
 - Lists against the custom resources go through field indexes
-  (`.spec.filterChains.policyRef`, `.status.programmedBy`), not unbounded
-  namespace lists.
+  (`.spec.filterChains.policyRef`, `.status.programmedBy`,
+  `.spec.listeners.tls.certificateRef`), not unbounded namespace lists.
 
 ## Secret handling
 
@@ -160,10 +174,15 @@ never appear in status, conditions, logs, or the rendered configuration. The
 workload receives Secret material only through Kubernetes' own projection:
 environment variables (`secretEnv`) and volume mounts (TLS certificates).
 
-Changing a Secret's *content* does not trigger a reconcile (Secrets are not
-watched). Mounted TLS files are updated by the kubelet's projection;
-environment variable values are fixed at pod start, so a new projected value
-reaches the runtime only when a pod starts. Any `spec.secretEnv` change
+Changing the content of a **listener certificate** Secret enqueues the proxies
+that reference it, which re-resolve the reference and update `ResolvedRefs`.
+The certificate itself reaches the runtime without the controller: the kubelet
+refreshes the projected volume and Praxis rereads the file in place, so a
+rotation rolls no pods — see the
+[listener TLS guide](guides/listener-tls.md). For every other Secret
+reference — `secretEnv` and file sources — a content change triggers no
+reconcile. Environment variable values are fixed at pod start, so a new
+projected value reaches the runtime only when a pod starts. Any `spec.secretEnv` change
 edits the pod template and rolls out new pods (the field is part of the
 startup revision).
 
@@ -176,6 +195,21 @@ The manager Deployment (`config/manager/manager.yaml`) runs:
   `allowPrivilegeEscalation: false`
 - leader election, health probes on `:8081`
 - resource requests 10m CPU / 64Mi memory, limits 500m / 128Mi
+
+The ClusterRole grants `list` and `watch` on `secrets` cluster-wide, which any
+watch-based certificate rotation requires. Treat it as a privileged grant:
+`PartialObjectMetadata` is a request-side content negotiation, not an
+authorisation boundary, so anything able to use the manager's ServiceAccount
+token can read the contents of every Secret in the cluster. Clusters with
+admission policy that forbids `list`/`watch` on `secrets` cannot run the
+manager as shipped.
+
+Apply RBAC before the image when upgrading. The Secret informer starts with
+the controller, after this replica wins the leader election; if the grant is
+missing, the cache never syncs, the manager exits on the two-minute
+`CacheSyncTimeout`, and the whole controller crash-loops rather than failing
+only the Secret path. Both probes are liveness/readiness pings and do not
+distinguish this state.
 
 The admin interface of the Praxis runtime performs no authentication; the
 controller only publishes non-loopback admin binds when

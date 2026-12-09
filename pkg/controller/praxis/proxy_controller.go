@@ -49,8 +49,9 @@ const (
 	tlsCertificateKey = "tls.crt"
 	tlsPrivateKeyKey  = "tls.key"
 	// unresolvedRefRequeueInterval polls for referenced objects that do
-	// not exist yet: referenced Secrets and user-owned ConfigMaps are not
-	// owned by the proxy, so their creation does not trigger a reconcile.
+	// not exist yet and whose creation triggers no reconcile: Secrets a
+	// secretEnv or file reference names, and user-owned ConfigMaps.
+	// Listener certificate Secrets have a watch; the poll backstops it.
 	unresolvedRefRequeueInterval = 30 * time.Second
 	// configMapPruneRequeueInterval backstops the prune of an orphaned
 	// config ConfigMap that survived a reconcile because its Deployment
@@ -92,7 +93,7 @@ func (r *ProxyReconciler) recorder() *metricsRecorder {
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=praxis.io,resources=policies,verbs=get;list;watch
@@ -555,10 +556,10 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 	}
 	// File projections resolve against same-namespace Secrets/ConfigMaps.
 	// Both are read uncached via APIReader, like the TLS and SecretEnv
-	// Secrets above: the controller requests only get on Secrets (a cached
-	// read would start a denied list/watch informer), and the ConfigMap
-	// informer cache is scoped to managed-by=gateway-controller, so a cached
-	// read would miss unlabeled user-owned ConfigMap sources. Every key a
+	// Secrets above: the only Secret informer is metadata-only and holds no
+	// Data, and the ConfigMap informer cache is scoped to
+	// managed-by=gateway-controller, so a cached read would miss
+	// unlabeled user-owned ConfigMap sources. Every key a
 	// reference explicitly requested (proj.RequiredKeys) must be present, even
 	// when the whole source is mounted — a sibling reference may mount the
 	// whole source while another names a specific key, and that key is still
@@ -1465,7 +1466,36 @@ func (r *ProxyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			UpdateFunc: r.enqueuePolicyUpdateProxies,
 			DeleteFunc: r.enqueuePolicyDeleteProxies,
 		}).
+		// Referenced TLS Secrets are user-owned, so no owner reference
+		// enqueues their proxies. The watch is metadata-only: a changed
+		// resource version is signal enough to re-resolve, and contents
+		// stay out of the cache. It is unfiltered because no selector
+		// describes the referenced set; IndexTLSSecretRef bounds the
+		// fan-out.
+		WatchesMetadata(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.mapSecretToProxies)).
 		Complete(r)
+}
+
+// mapSecretToProxies returns the proxies whose listeners reference the
+// Secret the event carries. A dropped or renamed certificateRef needs
+// no untracking: the index is recomputed on every proxy update.
+func (r *ProxyReconciler) mapSecretToProxies(ctx context.Context, obj client.Object) []reconcile.Request {
+	secretKey := client.ObjectKeyFromObject(obj).String()
+	var proxies praxisv1alpha1.ProxyList
+	if err := r.List(ctx, &proxies, client.MatchingFields{IndexTLSSecretRef: secretKey}); err != nil {
+		log.FromContext(ctx).Error(err, "list proxies referencing tls secret", "secret", secretKey)
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(proxies.Items))
+	for i := range proxies.Items {
+		requests = append(requests, reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Namespace: proxies.Items[i].Namespace,
+				Name:      proxies.Items[i].Name,
+			},
+		})
+	}
+	return requests
 }
 
 // ignoreStatusOnlyProxyUpdates skips reconciles for Proxy updates that

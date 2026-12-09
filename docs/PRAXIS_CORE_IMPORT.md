@@ -104,11 +104,35 @@ the client settings turns that check into a silent overwrite. If that pairing
 is awkward for you, say so and we will export a single helper that merges both
 into options you already own.
 
-Secrets need no decision from you. This layer requests only `get` on Secrets —
-a controller able to list and watch Secrets cluster-wide is a much larger
-grant — and reads them through `mgr.GetAPIReader()`, which bypasses the cache
-whatever your manager is configured to do. No Secret informer is ever started,
-so there is nothing here to get wrong.
+Secrets do need one decision from you. Secret *contents* are safe either way:
+the layer reads them through `mgr.GetAPIReader()`, which bypasses the cache
+whatever your manager is configured to do. But the proxy controller runs one
+cluster-wide Secret watch, so that a rotated listener certificate reaches the
+running proxy without an edit, and that informer lives in **your** manager's
+cache.
+
+The watch is metadata-only (`PartialObjectMetadata`), so no `data` is cached.
+Metadata alone is not harmless: `kubectl apply` records the whole object,
+base64 `data` included, in `kubectl.kubernetes.io/last-applied-configuration`,
+so an informer that keeps annotations keeps private keys. `CacheOptions()`
+installs a transform on `v1/Secret` that strips annotations and managed
+fields. If you do not adopt `CacheOptions()`, install an equivalent transform
+yourself:
+
+```go
+ctrl.Options{Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
+    &corev1.Secret{}: {Transform: yourStrip},  // nil annotations, nil managedFields
+}}}
+```
+
+`AddToManager` cannot check this for you — `cache.Cache` exposes no way to
+read the transforms a manager was built with — so it is a contract rather
+than an assertion.
+
+Note also that the RBAC markers now ask for `get`, `list` and `watch` on
+`secrets` cluster-wide, where previously they asked only for `get`. Regenerate
+your role (section 3) and read that grant as privileged: anything holding the
+ServiceAccount token can read every Secret in the cluster.
 
 ## What is not covered
 

@@ -26,10 +26,16 @@ func main() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(praxiscore.AddToScheme(scheme))
 
-	// It also owns its own manager options. The cache and client settings
-	// this project ships are available to merge in, but are deliberately not
-	// required for correctness; see docs/PRAXIS_CORE_IMPORT.md.
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{Scheme: scheme})
+	// It also owns its own manager options. The child-cache and client
+	// settings this project ships are available to merge in and are not
+	// required for correctness, but the Secret transform in CacheOptions()
+	// is: the layer's metadata-only Secret watch runs in this manager's
+	// cache, and without the transform that cache keeps annotations, which
+	// kubectl apply fills with the Secret's own data. Adopting
+	// ManagerOptions is the simplest way to get it; see
+	// docs/PRAXIS_CORE_IMPORT.md for doing it by hand.
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(),
+		praxiscore.ManagerOptions(scheme, "0", "", false))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)

@@ -6,15 +6,20 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // TestCacheOptions scopes exactly the owned child types on the
 // managed-by label. Proxy and Policy stay unscoped (their count is the
-// controller's own usage), and Secret must never appear: nothing
-// watches Secrets, so no entry means no informer for them.
+// controller's own usage), and the Secret entry must carry a transform
+// and no selector: entries resolve by GVK, so a selector here would
+// scope the metadata-only Secret watch to a label the controller must
+// not write onto a user's Secret.
 func TestCacheOptions(t *testing.T) {
 	scoped := make(map[reflect.Type]cache.ByObject, len(CacheOptions().ByObject))
 	for obj, byObject := range CacheOptions().ByObject {
@@ -37,15 +42,111 @@ func TestCacheOptions(t *testing.T) {
 				obj, byObject.Label)
 		}
 	}
-	if len(scoped) != 3 {
-		t.Errorf("cache scoping holds %d types, want the 3 child types", len(scoped))
+
+	secret, ok := scoped[reflect.TypeFor[*corev1.Secret]()]
+	if !ok {
+		t.Fatal("Secret missing from cache options, so cached metadata keeps its annotations")
+	}
+	if secret.Transform == nil {
+		t.Error("Secret cached without a transform")
+	}
+	if secret.Label != nil || secret.Field != nil {
+		t.Errorf("Secret cached with a selector (label %v, field %v), which would filter the watch",
+			secret.Label, secret.Field)
+	}
+
+	if len(scoped) != 4 {
+		t.Errorf("cache options hold %d types, want the 3 child types and Secret", len(scoped))
+	}
+}
+
+// TestStripSecretMetadata keeps the cached representation free of the
+// annotation kubectl apply writes, which carries the Secret's own data.
+func TestStripSecretMetadata(t *testing.T) {
+	t.Parallel()
+
+	const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
+
+	tests := []struct {
+		name            string
+		obj             any
+		wantAnnotations map[string]string
+		wantLabels      map[string]string
+		wantManaged     int
+	}{
+		{
+			name: "the last-applied annotation is dropped",
+			obj: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+				Name:        "cert",
+				Namespace:   "default",
+				Annotations: map[string]string{lastApplied: `{"data":{"tls.key":"c2VjcmV0"}}`},
+			}},
+		},
+		{
+			name: "every other annotation is dropped too",
+			obj: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+				Name:        "cert",
+				Annotations: map[string]string{"cert-manager.io/certificate-name": "gateway"},
+			}},
+		},
+		{
+			name: "managed fields are dropped",
+			obj: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+				Name:          "cert",
+				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubectl-client-side-apply"}},
+			}},
+		},
+		{
+			name: "labels survive, so a selector could still match",
+			obj: &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{
+				Name:        "cert",
+				Labels:      map[string]string{"app": "gateway"},
+				Annotations: map[string]string{lastApplied: "{}"},
+			}},
+			wantLabels: map[string]string{"app": "gateway"},
+		},
+		{
+			name: "a typed Secret is stripped the same way",
+			obj: &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+				Name:        "cert",
+				Annotations: map[string]string{lastApplied: "{}"},
+			}},
+		},
+		{
+			name: "an object without metadata passes through",
+			obj:  toolscache.DeletedFinalStateUnknown{Key: "default/cert"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := stripSecretMetadata(tt.obj)
+			if err != nil {
+				t.Fatalf("stripSecretMetadata() error = %v", err)
+			}
+			accessor, accessorErr := apimeta.Accessor(got)
+			if accessorErr != nil {
+				return
+			}
+			if len(accessor.GetAnnotations()) != len(tt.wantAnnotations) {
+				t.Errorf("annotations = %v, want %v", accessor.GetAnnotations(), tt.wantAnnotations)
+			}
+			if len(accessor.GetManagedFields()) != tt.wantManaged {
+				t.Errorf("managed fields = %v, want %d entries",
+					accessor.GetManagedFields(), tt.wantManaged)
+			}
+			if !reflect.DeepEqual(accessor.GetLabels(), tt.wantLabels) {
+				t.Errorf("labels = %v, want %v", accessor.GetLabels(), tt.wantLabels)
+			}
+		})
 	}
 }
 
 // TestClientOptions disables cache-backed reads for Secrets and the
-// owned children. Secrets resolve one direct Get at a time; children
-// must be read live so a scoped cache cannot hide a foreign or
-// unlabeled object occupying a child name from ensureControlledBy.
+// owned children. Secret contents resolve one direct Get at a time;
+// children must be read live so a scoped cache cannot hide a foreign
+// or unlabeled object occupying a child name from ensureControlledBy.
 func TestClientOptions(t *testing.T) {
 	opts := ClientOptions()
 	if opts.Cache == nil {
