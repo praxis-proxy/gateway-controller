@@ -127,9 +127,16 @@ var _ = Describe("Minimal gateway stack", func() {
 		// programmed by a separate controller, so the first request can
 		// arrive before there is anything to route it to.
 		Eventually(func(gom Gomega, ctx context.Context) {
-			status, err := curlStatus(ctx, ns.Name, clientImage, hostPort, "POST", "/v1/chat/completions")
-			gom.Expect(err).NotTo(HaveOccurred())
-			gom.Expect(status).To(Equal("501"),
+			// curl -f is deliberately absent: 501 is the answer under test, and
+			// -f would turn it into a non-zero exit indistinguishable from not
+			// reaching the listener at all.
+			phase, out := runCurlPod(ctx, ns.Name, clientImage, nil,
+				"curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
+				"-X", "POST", "--max-time", "10", "--connect-timeout", "5",
+				"http://"+hostPort+"/v1/chat/completions")
+			out = strings.TrimSpace(out)
+			gom.Expect(phase).To(Equal(corev1.PodSucceeded), "curl did not complete: %s", out)
+			gom.Expect(out).To(Equal("501"),
 				"a selected but unimplemented capability should answer 501")
 		}).WithContext(ctx).WithTimeout(2 * time.Minute).WithPolling(proxyPollInterval).Should(Succeed())
 	})
@@ -180,57 +187,4 @@ func condMessage(cond *metav1.Condition) string {
 		return "<no condition>"
 	}
 	return fmt.Sprintf("%s: %s", cond.Reason, cond.Message)
-}
-
-// curlStatus returns the HTTP status code a request to hostPort answers with,
-// as a string. Unlike curlServiceBody it does not pass curl -f, so a response
-// the gateway deliberately rejects is reported rather than failing the probe.
-//
-// The pod is awaited to a terminal phase rather than to success: curl exits
-// non-zero when it cannot reach the endpoint at all, and waiting only for
-// PodSucceeded would spend the whole timeout before surfacing a failure curl
-// had already described. That case returns an error carrying curl's own
-// output, which the caller can retry on.
-func curlStatus(ctx context.Context, namespace, image, hostPort, method, path string) (string, error) {
-	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{GenerateName: "curl-status-", Namespace: namespace},
-		Spec: corev1.PodSpec{
-			RestartPolicy: corev1.RestartPolicyNever,
-			Containers: []corev1.Container{{
-				Name:  "curl",
-				Image: image,
-				Command: []string{
-					"curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
-					"-X", method,
-					"--max-time", "10", "--connect-timeout", "5",
-					"http://" + hostPort + path,
-				},
-			}},
-		},
-	}
-	if err := k8sClient.Create(ctx, pod); err != nil {
-		return "", fmt.Errorf("create client pod: %w", err)
-	}
-	DeferCleanup(func(ctx context.Context) error {
-		return client.IgnoreNotFound(k8sClient.Delete(ctx, pod))
-	})
-
-	var phase corev1.PodPhase
-	Eventually(func(gom Gomega, ctx context.Context) {
-		got := &corev1.Pod{}
-		gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(pod), got)).To(Succeed())
-		gom.Expect(got.Status.Phase).To(SatisfyAny(Equal(corev1.PodSucceeded), Equal(corev1.PodFailed)),
-			"client pod must reach a terminal phase, pod: %s", podSummary(got))
-		phase = got.Status.Phase
-	}).WithContext(ctx).WithTimeout(2 * time.Minute).WithPolling(proxyPollInterval).Should(Succeed())
-
-	logs, err := coreClient.Pods(namespace).GetLogs(pod.Name, &corev1.PodLogOptions{Container: "curl"}).DoRaw(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read client pod logs: %w", err)
-	}
-	out := strings.TrimSpace(string(logs))
-	if phase != corev1.PodSucceeded {
-		return "", fmt.Errorf("client pod %s: %s", phase, out)
-	}
-	return out, nil
 }
