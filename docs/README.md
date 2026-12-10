@@ -14,16 +14,19 @@ Service the Praxis gateway runtime needs.
 | [Operations](operations.md) | The reload/rollout/scale matrix, rollback semantics, unresolved-reference polling, RBAC footprint, security posture, known limitations. |
 | [File dependencies guide](guides/file-dependencies.md) | Worked examples for `praxis://files` references: an inline filter's upstream client certificate, and a referenced Policy's attribute file. |
 | [Listener TLS guide](guides/listener-tls.md) | Referencing a certificate Secret on a listener, and what happens on rotation: the update path, the propagation delay, and why no pods roll. |
+| [Deploying an AI Gateway](guides/deploying-an-ai-gateway.md) | The `aigateway.praxis.io` layer: declaring a Tenant and an AIGateway, what the controller provisions, reading `Ready`, and the failure reasons. |
 
 ## Other documentation
 
-- [Design docs](design/) — the AI Gateway layer (`aigateway.praxis.io`) and
-  forward-looking core API proposals. Design docs describe intent and
-  proposals; the documents above describe shipped behavior.
+- [Design docs](design/) — the full AI Gateway layer (`aigateway.praxis.io`)
+  design and forward-looking core API proposals. Design docs describe intent
+  and proposals; the documents above describe shipped behavior.
 - [Test structure](../test/README.md) — what the integration and e2e suites
   prove, and where a new test belongs.
 - [CONTRIBUTING](../CONTRIBUTING.md) — pull request gates and conventions.
 
-These documents cover the core `praxis.io/v1alpha1` API. The AI Gateway
-layer (`aigateway.praxis.io`: Tenant, AIGateway) is developed in the same
-repository; its design docs are in [design/](design/).
+Most of these documents cover the core `praxis.io/v1alpha1` API. The AI
+Gateway layer (`aigateway.praxis.io`: Tenant, AIGateway) is developed in the
+same repository; start with
+[Deploying an AI Gateway](guides/deploying-an-ai-gateway.md), and see
+[design/](design/) for the parts of that layer still to come.
