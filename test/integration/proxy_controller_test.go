@@ -456,10 +456,9 @@ var _ = Describe("Proxy Controller", func() {
 			gom.Expect(cond).NotTo(BeNil())
 			gom.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			gom.Expect(cond.Reason).To(Equal("ResolvedRefs"))
-			// The listener status array and availableFilters were removed
-			// from the schema: reading the object back as raw JSON proves
-			// neither the controller nor the apiserver produces them, so a
-			// stored status cannot silently regain the removed fields.
+			// The Proxy status schema declares a fixed field set; reading
+			// the reconciled object back as raw JSON proves the stored
+			// status carries exactly those fields and nothing else.
 			raw := &unstructured.Unstructured{}
 			raw.SetGroupVersionKind(praxisv1alpha1.GroupVersion.WithKind("Proxy"))
 			gom.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), raw)).To(Succeed())

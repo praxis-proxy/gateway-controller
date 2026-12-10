@@ -97,17 +97,6 @@ workqueue and retried with backoff.
 | `publishedRevision` | proxy controller | The digest assigned only after the ConfigMap, Deployment, and Service writes all succeeded. Records completed publishes, never partial ones. `desiredRevision` differing from `publishedRevision` is the publication-drift signal: the spec rendered, but the publish has not completed. |
 | `servingReplicas` | proxy controller | Ready replicas reported by the Deployment (`0` when the Deployment is missing). Kept alongside the `Ready` condition deliberately: `Ready` is the boolean gate whose message is human-oriented, while `servingReplicas` is the numeric signal automation can read without parsing condition messages. |
 
-`status.listeners` (per-listener `Programmed` conditions and `chainOrder`)
-and `status.availableFilters` were removed. Neither carried information
-beyond the spec and the top-level conditions: `chainOrder` copied
-`spec.listeners[].filterChains` verbatim, the per-listener conditions
-mirrored the top-level `Programmed` condition on every path, and
-`availableFilters` had no writer at all — populating it needs the runtime
-filter catalog (tracked in
-[#83](https://github.com/praxis-proxy/gateway-controller/issues/83), blocked
-upstream), so it can return with real semantics when that lands. The
-apiserver prunes both fields from a stored status on its next write.
-
 These are values on the reconcile path: each is set in memory when its stage
 runs, and the stored status carries it only once that path's status patch
 succeeds — a failed or conflicted patch leaves the previously stored values

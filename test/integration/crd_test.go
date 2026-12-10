@@ -50,14 +50,11 @@ var _ = Describe("Proxy CRD", func() {
 		Expect(got.Spec.Image).To(Equal("example.com/praxis:latest"))
 	})
 
-	// status.listeners and status.availableFilters were removed from the
-	// schema: neither ever carried information beyond the spec and the
-	// top-level conditions. A structural schema prunes fields it does not
-	// declare, so a status submitted with them — including one written by
-	// an older controller — comes back without them. This is the read-back
-	// proof of the removal; the controller-side proof lives with the
-	// proxy reconciler tests.
-	It("prunes the removed status fields from a submitted status", func(ctx context.Context) {
+	// A structural schema prunes status fields it does not declare, so a
+	// submitted status carrying more than the schema — from any writer —
+	// comes back without the undeclared fields. The read-back proves the
+	// pruning, not just that the write was accepted.
+	It("prunes status fields the schema does not declare", func(ctx context.Context) {
 		proxy := &praxisv1alpha1.Proxy{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "prune-status-",
