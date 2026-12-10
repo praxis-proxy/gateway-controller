@@ -60,15 +60,6 @@ Every reason the proxy controller writes, and what it claims:
 | `Ready` | `False` | `RollingOut` | A rollout is in progress: some replicas are updated/ready but the rollout is not complete. |
 | `Ready` | `False` | `ValidationError` | The spec failed validation (set together with the other conditions). |
 
-Per-listener conditions were removed from the schema: the per-listener
-`Programmed` condition duplicated the top-level `Programmed` condition on
-every path it was written (True for every listener when the proxy published,
-False with the same `ValidationError` message when validation failed), and
-`chainOrder` was a verbatim copy of `spec.listeners[].filterChains`. Which
-listener failed is reported in the top-level condition messages, which name
-the listener ("listener %q: ..."). The apiserver prunes both fields from a
-status submitted with them.
-
 ### What each failure path writes
 
 Failure paths do not reset every condition. A condition whose stage did not
