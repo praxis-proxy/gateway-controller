@@ -35,19 +35,30 @@ const (
 	// the publication assertion, attributed to the controller rather
 	// than to runtime propagation (issue #115).
 	proxyPublishTimeout = 1 * time.Minute
-	proxyRequestTimeout = 10 * time.Second
-	proxyPollInterval   = 2 * time.Second
-	proxyInitialPort    = int32(18080)
-	proxyUpdatedPort    = int32(18081)
-	adminAPIPort        = 19901
+	// rejectedUpdateHoldDuration bounds how long a rejected update is
+	// held under observation. The controller reports the failure within
+	// one reconcile, so this does not wait for the rejection; it proves
+	// that nothing publishes afterwards — a delayed rollout or a child
+	// write that escaped the failed render would land inside it.
+	rejectedUpdateHoldDuration = 15 * time.Second
+	proxyRequestTimeout        = 10 * time.Second
+	proxyPollInterval          = 2 * time.Second
+	proxyInitialPort           = int32(18080)
+	proxyUpdatedPort           = int32(18081)
+	adminAPIPort               = 19901
+	// missingPolicyName is referenced but never created, so rendering
+	// fails on an unresolvable reference.
+	missingPolicyName = "missing-guard"
 )
 
 var _ = Describe("Proxy runtime", func() {
 	// The spec timeout must exceed the sum of the per-phase budgets —
-	// 3m startup, 1m publication, 4m reload, 3m rollout, plus update
-	// round-trips — so an expired wait reports its own phase timeout
-	// and names the phase that blocked, not the spec timeout.
-	It("hot reloads filters without restarting and rolls out listener changes", SpecTimeout(12*time.Minute),
+	// 3m startup, 1m publication, 4m reload, 1m baseline, 1m rejection,
+	// 15s hold, 4m restore reload, 3m rollout, plus update round-trips —
+	// so an expired wait reports its own phase timeout and names the
+	// phase that blocked, not the spec timeout.
+	It("hot reloads filters, preserves traffic across a rejected update, and rolls out listener changes",
+		SpecTimeout(19*time.Minute),
 		func(ctx context.Context) {
 			image := praxisImage()
 
@@ -152,6 +163,146 @@ var _ = Describe("Proxy runtime", func() {
 				gom.Expect(pods).To(Equal(originalPods), "filter changes must preserve pod UIDs and container restart counts")
 			}).WithContext(ctx).WithTimeout(proxyReloadTimeout).WithPolling(proxyPollInterval).Should(Succeed())
 
+			// A rejected update must leave the running configuration
+			// untouched. Reference resolution completes before anything is
+			// published, so a render that cannot resolve its Policy writes
+			// no child at all: Programmed and Ready keep describing the
+			// configuration still on the wire, each carrying the
+			// observedGeneration it was computed for, while Accepted and
+			// ResolvedRefs report the failure against the new generation
+			// (docs/status-reference.md, condition retention). The same
+			// edit also changes the response body, so a render that leaked
+			// past the failure would be visible on live traffic rather
+			// than only in the ConfigMap.
+			By("rejecting an update that references a Policy that does not exist")
+			// Guard the test, not the controller: the baseline must be the
+			// settled status of the generation now serving. The waits above
+			// observe the ConfigMap and live traffic, never the status, so
+			// nothing yet orders the publication patch before this read — and
+			// a revision captured while that patch is in flight would pin a
+			// value the controller has already superseded, failing the
+			// retention assertions below for a reason that has nothing to do
+			// with the rejected update.
+			var publishedGeneration int64
+			var publishedRevision string
+			Eventually(func(gom Gomega, ctx context.Context) {
+				published := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, published)).To(Succeed())
+				for _, conditionType := range []string{
+					praxisv1alpha1.ConditionTypeAccepted,
+					praxisv1alpha1.ConditionTypeResolvedRefs,
+					praxisv1alpha1.ConditionTypeProgrammed,
+					praxisv1alpha1.ConditionTypeReady,
+				} {
+					condition := meta.FindStatusCondition(published.Status.Conditions, conditionType)
+					gom.Expect(condition).NotTo(BeNil(), "%s is missing", conditionType)
+					gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue), "%s", conditionType)
+					gom.Expect(condition.ObservedGeneration).To(Equal(published.Generation), "%s", conditionType)
+				}
+				gom.Expect(published.Status.PublishedRevision).NotTo(BeEmpty())
+				gom.Expect(published.Status.DesiredRevision).To(Equal(published.Status.PublishedRevision))
+				publishedGeneration = published.Generation
+				publishedRevision = published.Status.PublishedRevision
+			}).WithContext(ctx).WithTimeout(proxyPublishTimeout).WithPolling(proxyPollInterval).Should(Succeed())
+
+			updateProxy(ctx, key, func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{
+					{
+						Name: "guard",
+						Ref: &praxisv1alpha1.FilterReference{
+							Group: praxisv1alpha1.Group,
+							Kind:  praxisv1alpha1.PolicyKind,
+							Name:  missingPolicyName,
+						},
+					},
+					{Name: "response", InlineFilter: staticResponse("v3")},
+				}
+			})
+
+			Eventually(func(gom Gomega, ctx context.Context) {
+				expectRejectedUpdateStatus(gom, ctx, key, publishedGeneration, publishedRevision)
+			}).WithContext(ctx).WithTimeout(proxyPublishTimeout).WithPolling(proxyPollInterval).Should(Succeed())
+
+			By("serving the previously published response throughout the rejected update")
+			Consistently(func(gom Gomega, ctx context.Context) {
+				// Re-checked for the whole window, not only at the moment it
+				// first held: a reconcile that restamped Programmed with the
+				// generation it never published, a second or two after the
+				// wait above succeeded, would otherwise go unnoticed.
+				expectRejectedUpdateStatus(gom, ctx, key, publishedGeneration, publishedRevision)
+
+				body, err := proxyServiceBody(ctx, key, proxyInitialPort)
+				gom.Expect(err).NotTo(HaveOccurred())
+				gom.Expect(body).To(Equal("v2"), "a rejected update must not reach live traffic")
+
+				deployment := &appsv1.Deployment{}
+				gom.Expect(k8sClient.Get(ctx, key, deployment)).To(Succeed())
+				gom.Expect(deployment.Spec.Template).To(Equal(originalTemplate))
+				configName := configVolumeConfigMapName(deployment)
+				gom.Expect(configName).NotTo(BeEmpty())
+				config := &corev1.ConfigMap{}
+				gom.Expect(k8sClient.Get(ctx, client.ObjectKey{
+					Namespace: key.Namespace, Name: configName,
+				}, config)).To(Succeed())
+				gom.Expect(config.Data["config.yaml"]).NotTo(ContainSubstring("v3"),
+					"the rejected render must not be published")
+
+				pods, err := proxyPodRestarts(ctx, key.Namespace)
+				gom.Expect(err).NotTo(HaveOccurred())
+				gom.Expect(pods).To(Equal(originalPods),
+					"a rejected update must not replace the pod or restart its containers")
+			}).WithContext(ctx).WithTimeout(rejectedUpdateHoldDuration).
+				WithPolling(proxyPollInterval).Should(Succeed())
+
+			// Nothing requeues a render failure: the reconcile returns
+			// neither an error nor a RequeueAfter, so recovery is driven by
+			// the next event the Proxy receives — this update, or the
+			// creation of the missing Policy. A spec that only waited here
+			// would wait forever.
+			By("restoring a valid spec and observing the rejected change reach live traffic")
+			updateProxy(ctx, key, func(spec *praxisv1alpha1.ProxySpec) {
+				spec.FilterChains[0].Filters = []praxisv1alpha1.FilterEntry{
+					{Name: "response", InlineFilter: staticResponse("v3")},
+				}
+			})
+			Eventually(func(gom Gomega, ctx context.Context) {
+				expectRuntimeReady(gom, ctx, key)
+
+				proxy := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, proxy)).To(Succeed())
+				for _, conditionType := range []string{
+					praxisv1alpha1.ConditionTypeAccepted,
+					praxisv1alpha1.ConditionTypeResolvedRefs,
+					praxisv1alpha1.ConditionTypeProgrammed,
+					praxisv1alpha1.ConditionTypeReady,
+				} {
+					condition := meta.FindStatusCondition(proxy.Status.Conditions, conditionType)
+					gom.Expect(condition).NotTo(BeNil(), "%s is missing", conditionType)
+					gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue), "%s", conditionType)
+					// The retained generations are recomputed now that every
+					// stage ran: no condition may still describe the
+					// configuration the rejected update left serving.
+					gom.Expect(condition.ObservedGeneration).To(Equal(proxy.Generation), "%s", conditionType)
+				}
+				gom.Expect(proxy.Status.PublishedRevision).To(Equal(proxy.Status.DesiredRevision))
+				gom.Expect(proxy.Status.PublishedRevision).NotTo(Equal(publishedRevision))
+
+				body, err := proxyServiceBody(ctx, key, proxyInitialPort)
+				gom.Expect(err).NotTo(HaveOccurred())
+				gom.Expect(body).To(Equal("v3"))
+
+				// Recovery is an ordinary filter reload: the mount layout
+				// never changed, so the pod the rejection preserved is the
+				// pod that serves the restored configuration.
+				deployment := &appsv1.Deployment{}
+				gom.Expect(k8sClient.Get(ctx, key, deployment)).To(Succeed())
+				gom.Expect(deployment.Spec.Template).To(Equal(originalTemplate))
+				pods, err := proxyPodRestarts(ctx, key.Namespace)
+				gom.Expect(err).NotTo(HaveOccurred())
+				gom.Expect(pods).To(Equal(originalPods),
+					"recovering from a rejected update must not roll the workload")
+			}).WithContext(ctx).WithTimeout(proxyReloadTimeout).WithPolling(proxyPollInterval).Should(Succeed())
+
 			By("changing the listener port and waiting for replacement pods serving the new Service port")
 			updateProxy(ctx, key, func(spec *praxisv1alpha1.ProxySpec) {
 				spec.Listeners[0].Port = proxyUpdatedPort
@@ -173,7 +324,7 @@ var _ = Describe("Proxy runtime", func() {
 				gom.Expect(service.Spec.Ports[0].Port).To(Equal(proxyUpdatedPort))
 				body, err := proxyServiceBody(ctx, key, proxyUpdatedPort)
 				gom.Expect(err).NotTo(HaveOccurred())
-				gom.Expect(body).To(Equal("v2"))
+				gom.Expect(body).To(Equal("v3"))
 			}).WithContext(ctx).WithTimeout(proxyStartupTimeout).WithPolling(proxyPollInterval).Should(Succeed())
 		})
 
@@ -356,6 +507,58 @@ func expectRuntimeReady(gom Gomega, ctx context.Context, key client.ObjectKey) {
 	gom.Expect(deployment.Status.ObservedGeneration).To(Equal(deployment.Generation))
 	gom.Expect(deployment.Status.UpdatedReplicas).To(Equal(int32(1)))
 	gom.Expect(deployment.Status.ReadyReplicas).To(Equal(int32(1)))
+}
+
+// expectRejectedUpdateStatus asserts the condition split a rejected update
+// must produce: the failure reported against the generation that was
+// rejected, and the publication conditions still describing the generation
+// that is serving, with neither revision moved. Rendering fails before a
+// revision is computed, so the recorded intent cannot advance either —
+// unlike the oversized-output path, where desiredRevision advances to the
+// render that was rejected at publication.
+func expectRejectedUpdateStatus(
+	gom Gomega, ctx context.Context, key client.ObjectKey,
+	publishedGeneration int64, publishedRevision string,
+) {
+	GinkgoHelper()
+	proxy := &praxisv1alpha1.Proxy{}
+	gom.Expect(k8sClient.Get(ctx, key, proxy)).To(Succeed())
+	gom.Expect(proxy.Generation).To(BeNumerically(">", publishedGeneration),
+		"the rejected update did not reach the API server")
+
+	for _, conditionType := range []string{
+		praxisv1alpha1.ConditionTypeAccepted,
+		praxisv1alpha1.ConditionTypeResolvedRefs,
+	} {
+		condition := meta.FindStatusCondition(proxy.Status.Conditions, conditionType)
+		gom.Expect(condition).NotTo(BeNil(), "%s is missing", conditionType)
+		gom.Expect(condition.Status).To(Equal(metav1.ConditionFalse), "%s", conditionType)
+		// False for the wrong reason is a different defect: an absent Policy
+		// is a render failure, not a schema one, and ValidationError resets
+		// all four conditions instead of retaining two.
+		gom.Expect(condition.Reason).To(Equal("ConfigRenderError"), "%s", conditionType)
+		gom.Expect(condition.ObservedGeneration).To(Equal(proxy.Generation),
+			"%s must report the rejected generation", conditionType)
+		gom.Expect(condition.Message).To(ContainSubstring(missingPolicyName),
+			"%s must name the unresolved reference", conditionType)
+	}
+
+	for _, conditionType := range []string{
+		praxisv1alpha1.ConditionTypeProgrammed,
+		praxisv1alpha1.ConditionTypeReady,
+	} {
+		condition := meta.FindStatusCondition(proxy.Status.Conditions, conditionType)
+		gom.Expect(condition).NotTo(BeNil(), "%s is missing", conditionType)
+		gom.Expect(condition.Status).To(Equal(metav1.ConditionTrue), "%s", conditionType)
+		// Retention is the assertion: True alone would also pass against a
+		// controller that restamped the condition with a generation it never
+		// published.
+		gom.Expect(condition.ObservedGeneration).To(Equal(publishedGeneration),
+			"%s must still describe the published generation", conditionType)
+	}
+
+	gom.Expect(proxy.Status.PublishedRevision).To(Equal(publishedRevision))
+	gom.Expect(proxy.Status.DesiredRevision).To(Equal(publishedRevision))
 }
 
 // proxyServiceBody uses the API server's Service proxy to reach a selected
