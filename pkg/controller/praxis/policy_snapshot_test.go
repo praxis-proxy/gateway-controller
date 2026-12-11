@@ -89,7 +89,7 @@ func TestRenderProxyConfig_OnePolicySnapshotPerRender(t *testing.T) {
 				}},
 			})
 			for index, snapshot := range []*praxisv1alpha1.Policy{first, second} {
-				rendered, err := renderProxyConfig(t.Context(), reader, spec, "default", "")
+				rendered, err := renderProxyConfig(t.Context(), reader, &Workload{Namespace: "default", Spec: spec}, "")
 				if err != nil {
 					t.Fatalf("render snapshot %d: %v", index, err)
 				}
@@ -180,7 +180,7 @@ func TestRenderProxyConfig_PolicySnapshotsAreNamespaced(t *testing.T) {
 			Group: praxisv1alpha1.Group, Kind: praxisv1alpha1.PolicyKind, Namespace: remote.Namespace, Name: remote.Name,
 		},
 	})
-	rendered, err := renderProxyConfig(t.Context(), reader, spec, "default", "")
+	rendered, err := renderProxyConfig(t.Context(), reader, &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

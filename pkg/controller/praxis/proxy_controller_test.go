@@ -123,7 +123,7 @@ func TestReconcilePolicyDocuments_RefusesUnowned(t *testing.T) {
 				Build()
 			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
-			err := r.reconcilePolicyDocuments(context.Background(), proxy, "gw-policies", map[string]string{"default_guard.yaml": "doc"})
+			err := r.publisher().reconcilePolicyDocuments(context.Background(), proxyWorkload(proxy), "gw-policies", map[string]string{"default_guard.yaml": "doc"})
 			if !apierrors.IsConflict(err) {
 				t.Fatalf("expected conflict error, got: %v", err)
 			}
@@ -175,7 +175,7 @@ func TestReconcilePolicyDocuments_EmptyPreservesExisting(t *testing.T) {
 	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
 	for _, name := range []string{"gw-policies", "gw-policies-deadbeef"} {
-		if err := r.reconcilePolicyDocuments(context.Background(), proxy, name, nil); err != nil {
+		if err := r.publisher().reconcilePolicyDocuments(context.Background(), proxyWorkload(proxy), name, nil); err != nil {
 			t.Fatalf("reconcilePolicyDocuments(%q, nil) = %v, want nil", name, err)
 		}
 		got := &corev1.ConfigMap{}
@@ -278,7 +278,7 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			name:     "configmap without controller owner",
 			existing: unownedConfigMap(),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileConfigMap(ctx, proxy, "rendered-config", configMapName(proxy, "test"))
+				return r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), "rendered-config", configMapName(proxyWorkload(proxy), "test"))
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw-config-test"},
 			fetch: func() client.Object { return &corev1.ConfigMap{} },
@@ -296,7 +296,7 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			name:     "configmap controlled by another controller",
 			existing: withForeignOwner(unownedConfigMap()),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileConfigMap(ctx, proxy, "rendered-config", configMapName(proxy, "test"))
+				return r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), "rendered-config", configMapName(proxyWorkload(proxy), "test"))
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw-config-test"},
 			fetch: func() client.Object { return &corev1.ConfigMap{} },
@@ -314,7 +314,7 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			name:     "deployment without controller owner",
 			existing: unownedDeployment(),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileDeployment(ctx, proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+				return r.publisher().reconcileDeployment(ctx, proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
 			fetch: func() client.Object { return &appsv1.Deployment{} },
@@ -335,7 +335,7 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			name:     "deployment controlled by another controller",
 			existing: withForeignOwner(unownedDeployment()),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileDeployment(ctx, proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+				return r.publisher().reconcileDeployment(ctx, proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
 			fetch: func() client.Object { return &appsv1.Deployment{} },
@@ -350,11 +350,13 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			},
 		},
 		{
-			name:      "service without controller owner",
-			existing:  unownedService(),
-			reconcile: func(ctx context.Context, r *ProxyReconciler) error { return r.reconcileService(ctx, proxy) },
-			key:       types.NamespacedName{Namespace: "default", Name: "gw"},
-			fetch:     func() client.Object { return &corev1.Service{} },
+			name:     "service without controller owner",
+			existing: unownedService(),
+			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
+				return r.publisher().reconcileService(ctx, proxyWorkload(proxy))
+			},
+			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
+			fetch: func() client.Object { return &corev1.Service{} },
 			check: func(t *testing.T, got client.Object) {
 				svc := got.(*corev1.Service)
 				if svc.Spec.Type != corev1.ServiceTypeNodePort {
@@ -369,11 +371,13 @@ func TestReconcileResources_RefuseUnownedObjects(t *testing.T) {
 			},
 		},
 		{
-			name:      "service controlled by another controller",
-			existing:  withForeignOwner(unownedService()),
-			reconcile: func(ctx context.Context, r *ProxyReconciler) error { return r.reconcileService(ctx, proxy) },
-			key:       types.NamespacedName{Namespace: "default", Name: "gw"},
-			fetch:     func() client.Object { return &corev1.Service{} },
+			name:     "service controlled by another controller",
+			existing: withForeignOwner(unownedService()),
+			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
+				return r.publisher().reconcileService(ctx, proxyWorkload(proxy))
+			},
+			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
+			fetch: func() client.Object { return &corev1.Service{} },
 			check: func(t *testing.T, got client.Object) {
 				svc := got.(*corev1.Service)
 				if svc.Spec.Type != corev1.ServiceTypeNodePort {
@@ -432,7 +436,7 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			name:     "configmap absent is created",
 			existing: nil,
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileConfigMap(ctx, proxy, "rendered-config", configMapName(proxy, "test"))
+				return r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), "rendered-config", configMapName(proxyWorkload(proxy), "test"))
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw-config-test"},
 			fetch: func() client.Object { return &corev1.ConfigMap{} },
@@ -450,7 +454,7 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			name:     "configmap owned by proxy is updated",
 			existing: withControllerOwner(unownedConfigMap(), proxy),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileConfigMap(ctx, proxy, "rendered-config", configMapName(proxy, "test"))
+				return r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), "rendered-config", configMapName(proxyWorkload(proxy), "test"))
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw-config-test"},
 			fetch: func() client.Object { return &corev1.ConfigMap{} },
@@ -465,7 +469,7 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			name:     "deployment absent is created",
 			existing: nil,
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileDeployment(ctx, proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+				return r.publisher().reconcileDeployment(ctx, proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
 			fetch: func() client.Object { return &appsv1.Deployment{} },
@@ -484,7 +488,7 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			name:     "deployment owned by proxy is updated",
 			existing: withControllerOwner(unownedDeployment(), proxy),
 			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
-				return r.reconcileDeployment(ctx, proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+				return r.publisher().reconcileDeployment(ctx, proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 			},
 			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
 			fetch: func() client.Object { return &appsv1.Deployment{} },
@@ -499,11 +503,13 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			},
 		},
 		{
-			name:      "service absent is created",
-			existing:  nil,
-			reconcile: func(ctx context.Context, r *ProxyReconciler) error { return r.reconcileService(ctx, proxy) },
-			key:       types.NamespacedName{Namespace: "default", Name: "gw"},
-			fetch:     func() client.Object { return &corev1.Service{} },
+			name:     "service absent is created",
+			existing: nil,
+			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
+				return r.publisher().reconcileService(ctx, proxyWorkload(proxy))
+			},
+			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
+			fetch: func() client.Object { return &corev1.Service{} },
 			check: func(t *testing.T, got client.Object) {
 				svc := got.(*corev1.Service)
 				if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 8080 || svc.Spec.Ports[0].Name != "http" {
@@ -515,11 +521,13 @@ func TestReconcileResources_MutateOwnedAndCreateObjects(t *testing.T) {
 			},
 		},
 		{
-			name:      "service owned by proxy is updated",
-			existing:  withControllerOwner(unownedService(), proxy),
-			reconcile: func(ctx context.Context, r *ProxyReconciler) error { return r.reconcileService(ctx, proxy) },
-			key:       types.NamespacedName{Namespace: "default", Name: "gw"},
-			fetch:     func() client.Object { return &corev1.Service{} },
+			name:     "service owned by proxy is updated",
+			existing: withControllerOwner(unownedService(), proxy),
+			reconcile: func(ctx context.Context, r *ProxyReconciler) error {
+				return r.publisher().reconcileService(ctx, proxyWorkload(proxy))
+			},
+			key:   types.NamespacedName{Namespace: "default", Name: "gw"},
+			fetch: func() client.Object { return &corev1.Service{} },
 			check: func(t *testing.T, got client.Object) {
 				svc := got.(*corev1.Service)
 				if svc.Spec.Type != corev1.ServiceTypeClusterIP {
@@ -560,10 +568,10 @@ func TestConfigMapName(t *testing.T) {
 
 	proxy := guardTestProxy()
 
-	if got, want := configMapName(proxy, "abc123"), "gw-config-abc123"; got != want {
+	if got, want := configMapName(proxyWorkload(proxy), "abc123"), "gw-config-abc123"; got != want {
 		t.Errorf("configMapName(proxy, \"abc123\") = %q, want %q", got, want)
 	}
-	if got, want := policiesConfigMapName(proxy, "abc123"), "gw-policies-abc123"; got != want {
+	if got, want := policiesConfigMapName(proxyWorkload(proxy), "abc123"), "gw-policies-abc123"; got != want {
 		t.Errorf("policiesConfigMapName(proxy, \"abc123\") = %q, want %q", got, want)
 	}
 }
@@ -1106,7 +1114,7 @@ func TestResolveReferences(t *testing.T) {
 				WithObjects(tc.objects...).Build()
 			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
-			got := r.resolveReferences(ctx, tc.proxy, tc.projections)
+			got := r.publisher().resolveReferences(ctx, proxyWorkload(tc.proxy), tc.projections)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("resolveReferences() = %q, want %q", got, tc.want)
 			}
@@ -1131,7 +1139,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 		// not reachable through an IPv6 pod IP.
 		dualStack := "::"
 		proxy.Spec.Listeners[0].BindAddress = &dualStack
-		template := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+		template := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 		containers := template.Spec.Containers
 		if len(containers) != 1 {
 			t.Fatalf("containers: %d", len(containers))
@@ -1155,7 +1163,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 			Port:         8081,
 			FilterChains: []string{"main"},
 		})
-		probe := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe
+		probe := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "http" {
 			t.Fatalf("probe must target the first listener, got: %+v", probe)
 		}
@@ -1165,7 +1173,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 		t.Parallel()
 		proxy := guardTestProxy()
 		proxy.Spec.Listeners = nil
-		if probe := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe; probe != nil {
+		if probe := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe; probe != nil {
 			t.Errorf("expected no readiness probe without listeners, got: %+v", probe)
 		}
 	})
@@ -1182,7 +1190,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 			BindAddress:  &dualStack,
 			FilterChains: []string{"main"},
 		})
-		probe := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe
+		probe := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil).Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "public" {
 			t.Fatalf("probe must target the first pod-IP-reachable listener, got: %+v", probe)
 		}
@@ -1196,7 +1204,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 		ipv4Wildcard := "0.0.0.0"
 		proxy := guardTestProxy()
 		proxy.Spec.Listeners[0].BindAddress = &ipv4Wildcard
-		template := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+		template := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 		probe := template.Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "readiness" {
 			t.Fatalf("probe must target the dedicated readiness listener, got: %+v", probe)
@@ -1217,7 +1225,7 @@ func TestBuildPodTemplate_ReadinessProbe(t *testing.T) {
 		loopback := "127.0.0.1"
 		proxy := guardTestProxy()
 		proxy.Spec.Listeners[0].BindAddress = &loopback
-		template := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", "", nil)
+		template := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 		probe := template.Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "readiness" {
 			t.Fatalf("probe must target the dedicated readiness listener, got: %+v", probe)
@@ -1250,7 +1258,7 @@ func TestBuildPodTemplate_ReadinessProbeFamily(t *testing.T) {
 		// the spec listener and the container declares no dedicated
 		// readiness port.
 		proxy := guardTestProxy()
-		template := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", corev1.IPv4Protocol, nil)
+		template := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", corev1.IPv4Protocol, nil)
 		probe := template.Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "http" {
 			t.Fatalf("probe must target the default-bound listener, got: %+v", probe)
@@ -1270,7 +1278,7 @@ func TestBuildPodTemplate_ReadinessProbeFamily(t *testing.T) {
 		loopback := "127.0.0.1"
 		proxy := guardTestProxy()
 		proxy.Spec.Listeners[0].BindAddress = &loopback
-		template := buildPodTemplate(proxy, "rev", configMapName(proxy, "test"), nil, "", corev1.IPv4Protocol, nil)
+		template := buildPodTemplate(proxyWorkload(proxy), "rev", configMapName(proxyWorkload(proxy), "test"), nil, "", corev1.IPv4Protocol, nil)
 		probe := template.Spec.Containers[0].ReadinessProbe
 		if probe == nil || probe.TCPSocket == nil || probe.TCPSocket.Port.StrVal != "readiness" {
 			t.Fatalf("probe must target the dedicated readiness listener, got: %+v", probe)
@@ -1295,10 +1303,10 @@ func TestReconcileConfigMap_LiveUpdates(t *testing.T) {
 	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 	ctx := context.Background()
 	for _, config := range []string{"config-v1", "config-v2", "config-v2"} {
-		if err := r.reconcileConfigMap(ctx, proxy, config, configMapName(proxy, "test")); err != nil {
+		if err := r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), config, configMapName(proxyWorkload(proxy), "test")); err != nil {
 			t.Fatalf("publish config: %v", err)
 		}
-		cm := fetchConfigMap(t, cl, configMapName(proxy, "test"))
+		cm := fetchConfigMap(t, cl, configMapName(proxyWorkload(proxy), "test"))
 		if len(cm.Data) != 1 || cm.Data[configFileName] != config {
 			t.Errorf("published config = %v, want only %q", cm.Data, config)
 		}
@@ -1600,7 +1608,7 @@ func TestBuildVolumes_Projections(t *testing.T) {
 		},
 	}
 
-	volumes, mounts := buildVolumes(proxy, "gw-config-abc", projections, "", nil)
+	volumes, mounts := buildVolumes(proxyWorkload(proxy), "gw-config-abc", projections, "", nil)
 
 	dns1123 := regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	findVolume := func(mountPath string) (corev1.Volume, corev1.VolumeMount, bool) {
@@ -1662,7 +1670,7 @@ func TestBuildVolumes_Projections(t *testing.T) {
 	}
 
 	// Volume names are stable across calls for the same projection set.
-	again, _ := buildVolumes(proxy, "gw-config-abc", projections, "", nil)
+	again, _ := buildVolumes(proxyWorkload(proxy), "gw-config-abc", projections, "", nil)
 	if !reflect.DeepEqual(volumes, again) {
 		t.Errorf("buildVolumes is not deterministic across calls")
 	}
@@ -1708,8 +1716,8 @@ func TestBuildVolumes_OrderIndependentOfDeclaration(t *testing.T) {
 		t.Fatalf("layout keys differ across declaration order: %q vs %q", keyAB, keyBA)
 	}
 
-	volAB, mntAB := buildVolumes(proxy, "gw-config", projAB, "", nil)
-	volBA, mntBA := buildVolumes(proxy, "gw-config", projBA, "", nil)
+	volAB, mntAB := buildVolumes(proxyWorkload(proxy), "gw-config", projAB, "", nil)
+	volBA, mntBA := buildVolumes(proxyWorkload(proxy), "gw-config", projBA, "", nil)
 	if !reflect.DeepEqual(volAB, volBA) {
 		t.Errorf("volumes differ across declaration order:\n AB=%+v\n BA=%+v", volAB, volBA)
 	}
@@ -1905,7 +1913,7 @@ func TestPruneOrphanConfigMaps_RetainsOldNamesUntilRollout(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).WithStatusSubresource(&appsv1.Deployment{}).
 		WithObjects(proxy, oldConfig, oldPolicy, foreign, deployment).Build()
 	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
-	pending, err := r.pruneOrphanConfigMaps(ctx, proxy, "gw-config-new", "gw-policies-new")
+	pending, err := r.publisher().pruneOrphanConfigMaps(ctx, proxyWorkload(proxy), "gw-config-new", "gw-policies-new")
 	if err != nil || !pending {
 		t.Fatalf("pending prune = %t, error = %v", pending, err)
 	}
@@ -1923,7 +1931,7 @@ func TestPruneOrphanConfigMaps_RetainsOldNamesUntilRollout(t *testing.T) {
 	if err := cl.Status().Update(ctx, deployment); err != nil {
 		t.Fatal(err)
 	}
-	pending, err = r.pruneOrphanConfigMaps(ctx, proxy, "gw-config-new", "gw-policies-new")
+	pending, err = r.publisher().pruneOrphanConfigMaps(ctx, proxyWorkload(proxy), "gw-config-new", "gw-policies-new")
 	if err != nil || pending {
 		t.Fatalf("pending prune after rollout = %t, error = %v", pending, err)
 	}

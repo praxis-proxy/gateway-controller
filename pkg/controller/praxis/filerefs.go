@@ -248,8 +248,9 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
 // through the same ConfigMap pair without rolling the Deployment. Validation-only
 // RequiredKeys are excluded.
 //
-// TLS mounts are deliberately excluded: they already force a rollout through
-// Listeners in computeStartupRevision.
+// TLS mounts are deliberately excluded: a TLS change already rolls the pods,
+// through the listener TLS the startup revision hashes and the Secret volumes
+// of the pod template.
 //
 // Projections are sorted by (Chain, Kind, Namespace, Source), and document names
 // are sorted separately. Tokens are already canonicalised by the token planner.

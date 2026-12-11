@@ -51,7 +51,7 @@ func TestRenderProxyConfig_InlineAndPolicyProjectionMerge(t *testing.T) {
 				}}},
 				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 			}
-			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "Secret") || !strings.Contains(err.Error(), "ConfigMap") {
 					t.Fatalf("want source-kind collision for %q, got %v", tc.wantError, err)

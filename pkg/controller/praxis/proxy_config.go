@@ -163,23 +163,33 @@ func readinessPort(spec *praxisv1alpha1.ProxySpec) int32 {
 	return port
 }
 
-// renderListenerTLS returns the native TLS config for a listener's certificate,
+// renderListenerTLS returns the native TLS config for a listener's certificates,
 // mounted by the controller's Deployment under the listener's TLS directory. The
 // pinned Praxis release (config/samples/proxy/proxy.yaml) loads certificates as
 // a list and rejects a flat cert_path/key_path pair on the tls block at startup
 // ("unknown field `cert_path`"), so the mounted pair renders as the single entry
 // of the certificates list. Verified against that release with a live
 // CA-verified TLS request.
-func renderListenerTLS(listener *praxisv1alpha1.Listener) *nativeTLS {
-	if listener.TLS == nil {
+func renderListenerTLS(proxy *Workload, listener *praxisv1alpha1.Listener) *nativeTLS {
+	certificates := proxy.listenerCertificates(listener)
+	if len(certificates) == 0 {
 		return nil
 	}
-	return &nativeTLS{
-		Certificates: []nativeTLSCertificate{{
-			CertPath: fmt.Sprintf("%s/%s/tls.crt", tlsMountPrefix, listener.Name),
-			KeyPath:  fmt.Sprintf("%s/%s/tls.key", tlsMountPrefix, listener.Name),
-		}},
+	tls := &nativeTLS{Certificates: make([]nativeTLSCertificate, 0, len(certificates))}
+	for i, certificate := range certificates {
+		_, dir := certificateMount(listener.Name, i, len(certificates))
+		entry := nativeTLSCertificate{
+			CertPath: dir + "/" + tlsCertificateKey,
+			KeyPath:  dir + "/" + tlsPrivateKeyKey,
+		}
+		// praxis serves a lone certificate for every handshake and never reads its names, so only several
+		// carry names and a default; hot_reload is never rendered, as praxis refuses it true for several
+		if len(certificates) > 1 {
+			entry.ServerNames, entry.Default = certificate.ServerNames, certificate.Default
+		}
+		tls.Certificates = append(tls.Certificates, entry)
 	}
+	return tls
 }
 
 // readinessFilterChain returns the health-only filter chain the readiness
@@ -218,11 +228,13 @@ func readinessWildcard(primary corev1.IPFamily) string {
 // only the health-only static_response chain and mirrors the first listener's
 // (already-mounted) TLS material, so a TLS-enabled proxy keeps no plaintext
 // port — a TCP probe still succeeds against a TLS listener, which accepts the
-// connection before any handshake.
-func renderReadinessListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) nativeListener {
+// connection before any handshake. A workload that serves its config revision
+// there keeps it in plaintext, for the controller to read.
+func renderReadinessListener(proxy *Workload, primary corev1.IPFamily) nativeListener {
+	spec := proxy.Spec
 	var listenerTLS *nativeTLS
-	if len(spec.Listeners) > 0 {
-		listenerTLS = renderListenerTLS(&spec.Listeners[0])
+	if len(spec.Listeners) > 0 && !proxy.ServeConfigRevision {
+		listenerTLS = renderListenerTLS(proxy, &spec.Listeners[0])
 	}
 	return nativeListener{
 		Name:         readinessListenerName(spec),
@@ -263,10 +275,13 @@ type nativeTLS struct {
 
 // nativeTLSCertificate is one entry of a listener's certificates list:
 // the certificate chain and private key the runtime loads, mounted by
-// the controller's Deployment from the referenced Secret.
+// the controller's Deployment from the referenced Secret, and the SNI
+// names it is chosen for.
 type nativeTLSCertificate struct {
-	CertPath string `json:"cert_path"`
-	KeyPath  string `json:"key_path"`
+	CertPath    string   `json:"cert_path"`
+	KeyPath     string   `json:"key_path"`
+	ServerNames []string `json:"server_names,omitempty"`
+	Default     bool     `json:"default,omitempty"`
 }
 
 type nativeChain struct {
@@ -280,6 +295,11 @@ type nativeChain struct {
 type renderedConfig struct {
 	// Config is the rendered Praxis configuration YAML.
 	Config string
+
+	// Revision is the revision of Config, which the readiness listener
+	// serves when the workload asks; it is computed with the served
+	// revision empty, so serving it leaves it as it is.
+	Revision string
 
 	// PolicyDocuments holds the document of every Policy the rendered
 	// configuration references, keyed by the file path the rendered policy
@@ -338,6 +358,11 @@ type renderedConfig struct {
 	// instead of projecting a shared source twice into duplicate volumes.
 	// Internal render bookkeeping.
 	chainPolicyFiles map[string][]praxisv1alpha1.FileReference
+
+	// Startup is the part of the configuration Praxis applies only
+	// when it starts, which the startup revision of a workload that
+	// rolls only for startup settings hashes.
+	Startup startupConfig
 }
 
 // policyRenderKey identifies a cached policyRender by the Policy's identity and
@@ -371,7 +396,8 @@ type renderedPolicy struct {
 	UID types.UID
 }
 
-func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1alpha1.ProxySpec, namespace string, primary corev1.IPFamily) (*renderedConfig, error) {
+func renderProxyConfig(ctx context.Context, reader client.Reader, proxy *Workload, primary corev1.IPFamily) (*renderedConfig, error) {
+	spec, namespace := proxy.Spec, proxy.Namespace
 	tokens, err := planServiceAccountTokens(spec.ServiceAccountTokens)
 	if err != nil {
 		return nil, fmt.Errorf("plan service account tokens: %w", err)
@@ -409,7 +435,7 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 			Name:         listener.Name,
 			Address:      net.JoinHostPort(bindAddr, strconv.FormatInt(int64(listener.Port), 10)),
 			FilterChains: listener.FilterChains,
-			TLS:          renderListenerTLS(&listener),
+			TLS:          renderListenerTLS(proxy, &listener),
 		}
 		cfg.Listeners = append(cfg.Listeners, native)
 	}
@@ -419,10 +445,11 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 	// pod IP does not have — so the readiness probe needs the dedicated
 	// wildcard listener to target. It executes only the health-only
 	// static_response chain, so it accepts connections purely for the
-	// probe and cannot route application traffic.
-	renderReadiness := podIPListener(spec, primary) == nil
+	// probe and cannot route application traffic. A workload that
+	// serves its config revision there has it in every config.
+	renderReadiness := proxy.rendersReadinessListener(primary)
 	if renderReadiness {
-		cfg.Listeners = append(cfg.Listeners, renderReadinessListener(spec, primary))
+		cfg.Listeners = append(cfg.Listeners, renderReadinessListener(proxy, primary))
 	}
 
 	if len(spec.FilterChains) > 0 {
@@ -453,16 +480,44 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 
 	// The readiness listener's chain is rendered next to the spec chains
 	// so its named reference resolves.
+	var served map[string]any
 	if renderReadiness {
-		cfg.FilterChains = append(cfg.FilterChains, readinessFilterChain(spec))
+		chain := readinessFilterChain(spec)
+		if proxy.ServeConfigRevision {
+			served = revisionResponse(chain.Filters[0])
+			chain.Filters = slices.Insert(chain.Filters, 0, served)
+		}
+		cfg.FilterChains = append(cfg.FilterChains, chain)
 	}
+	rendered.Startup = startupSettings(&cfg)
 
+	out, err := marshalConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if rendered.Revision, err = computeRevision(string(out)); err != nil {
+		return nil, err
+	}
+	if served != nil {
+		served["body"] = rendered.Revision
+		if out, err = marshalConfig(cfg); err != nil {
+			return nil, err
+		}
+	}
+	rendered.Config = string(out)
+	return rendered, nil
+}
+
+// marshalConfig renders the config as YAML the Praxis alias scan accepts.
+func marshalConfig(cfg nativeConfig) ([]byte, error) {
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("marshal config: %w", err)
 	}
-	rendered.Config = string(out)
-	return rendered, nil
+	if out, err = aliasScanSafe(out, cfg); err != nil {
+		return nil, fmt.Errorf("marshal config: %w", err)
+	}
+	return out, nil
 }
 
 // reservedFilterConfigKeys are the rendered filter entry keys the
@@ -1028,4 +1083,39 @@ func computeStartupRevision(spec *praxisv1alpha1.ProxySpec) (string, error) {
 func startupRevisionWithTokens(spec *praxisv1alpha1.ProxySpec, tokens []serviceAccountTokenPlan) (string, error) {
 	return computeRevision(spec.Listeners, spec.Admin, spec.InsecureOptions, spec.Image, spec.SecretEnv,
 		spec.ServiceAccountName, tokens)
+}
+
+// compressionFilterType is the filter whose presence in a listener's pipeline Praxis applies only at startup.
+const compressionFilterType = "compression"
+
+// startupConfig is the part of a rendered config Praxis applies only when it starts: a reload builds each bound listener a new
+// pipeline from its filter chains and the insecure options, and leaves the rest as it was.
+type startupConfig struct {
+	Admin     *nativeAdmin      `json:"admin,omitempty"`
+	Listeners []startupListener `json:"listeners"`
+}
+
+// startupListener is a rendered listener as it is bound: all of it but its filter chains, and whether its pipeline compresses,
+// as pingora registers its compression module only when the listener starts.
+type startupListener struct {
+	nativeListener
+	Compression bool `json:"compression,omitempty"`
+}
+
+// startupSettings returns the startup config of a rendered config, its listeners in name order, as Praxis pairs them by name.
+func startupSettings(cfg *nativeConfig) startupConfig {
+	compresses := make(map[string]bool, len(cfg.FilterChains))
+	for _, chain := range cfg.FilterChains {
+		compresses[chain.Name] = slices.ContainsFunc(chain.Filters, func(filter map[string]any) bool {
+			return filter["filter"] == compressionFilterType
+		})
+	}
+	startup := startupConfig{Admin: cfg.Admin, Listeners: make([]startupListener, 0, len(cfg.Listeners))}
+	for _, listener := range cfg.Listeners {
+		compression := slices.ContainsFunc(listener.FilterChains, func(chain string) bool { return compresses[chain] })
+		listener.FilterChains = nil
+		startup.Listeners = append(startup.Listeners, startupListener{nativeListener: listener, Compression: compression})
+	}
+	slices.SortFunc(startup.Listeners, func(a, b startupListener) int { return strings.Compare(a.Name, b.Name) })
+	return startup
 }

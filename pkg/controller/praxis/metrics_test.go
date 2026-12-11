@@ -310,7 +310,7 @@ func TestReconcileProxyRecordsPublicationFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := unownedConfigMap()
-	foreign.Name = configMapName(proxy, layout)
+	foreign.Name = configMapName(proxyWorkload(proxy), layout)
 
 	cl := proxyTestClientBuilder(scheme).
 		WithStatusSubresource(&praxisv1alpha1.Proxy{}).

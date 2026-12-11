@@ -32,24 +32,35 @@ help: ## Display this help.
 ##@ Development
 
 # RBAC is generated once per API layer rather than once for the whole tree.
-# The two layers are sibling packages, so each path selects one of them
-# without having to exclude the other.
+# The layers are sibling packages, so each path selects one of them
+# without having to exclude the others.
 #
 # The praxis core path is the same one a downstream controller importing
 # this layer runs, which makes config/rbac/role.yaml the reference copy of
 # the praxis core role: a change to its RBAC markers shows up there for
 # review before it can reach a consumer.
+#
+# the gatewayapi role is opt-in: config/rbac leaves it out, and only the
+# config/gateway-api overlay installs it.
+
+# the api packages hold every crd and deepcopy marker. controller-gen given
+# ./... also loads each nested module, and test/conformance needs a newer go
+# than this module, which fails where GOTOOLCHAIN=local, as in CI.
+API_PATHS ?= ./api/...
+
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
-	$(CONTROLLER_GEN) crd paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) crd paths="$(API_PATHS)" output:crd:artifacts:config=config/crd/bases
 	$(CONTROLLER_GEN) rbac:roleName=manager-role paths="./pkg/controller/praxis/..." \
 		output:rbac:artifacts:config=config/rbac
 	$(CONTROLLER_GEN) rbac:roleName=aigateway-manager-role paths="./pkg/controller/aigateway/..." \
 		output:rbac:artifacts:config=config/rbac/aigateway
+	$(CONTROLLER_GEN) rbac:roleName=gatewayapi-manager-role paths="./pkg/controller/gatewayapi/..." \
+		output:rbac:artifacts:config=config/rbac/gatewayapi
 
 .PHONY: generate
 generate: controller-gen ## Generate deepcopy implementations.
-	$(CONTROLLER_GEN) object paths="./..."
+	$(CONTROLLER_GEN) object paths="$(API_PATHS)"
 
 # The verify-* targets are intended for CI against a clean checkout, and are
 # run individually so a failure names the step that produced it. They check
@@ -138,7 +149,7 @@ test-unit: ## Run unit tests.
 	go test -race -v $(GO_TEST_FLAGS) ./api/... ./cmd/... ./pkg/...
 
 .PHONY: test-integration
-test-integration: manifests generate setup-envtest ginkgo ## Run integration tests against envtest.
+test-integration: manifests generate setup-envtest ginkgo kustomize ## Run integration tests against envtest.
 	@K8S_VERSION="$(ENVTEST_K8S_VERSION)"; \
 	if [ -z "$$K8S_VERSION" ]; then echo "ERROR: Failed to detect Kubernetes version"; exit 1; fi; \
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use "$$K8S_VERSION" --bin-dir "$(LOCALBIN)" -p path)" || { \
@@ -147,7 +158,7 @@ test-integration: manifests generate setup-envtest ginkgo ## Run integration tes
 	if [ -z "$$KUBEBUILDER_ASSETS" ]; then \
 		echo "ERROR: envtest reported no asset path for Kubernetes $$K8S_VERSION"; exit 1; \
 	fi; \
-	export KUBEBUILDER_ASSETS; \
+	export KUBEBUILDER_ASSETS KUSTOMIZE="$(KUSTOMIZE)"; \
 	echo "$(GINKGO) $(GINKGO_FLAGS) ./test/integration/..."; \
 	$(GINKGO) $(GINKGO_FLAGS) ./test/integration/...
 
@@ -172,7 +183,7 @@ test-e2e: ginkgo ## Run e2e tests against a kind cluster (see kind-up).
 	E2E_CLIENT_IMAGE="$(E2E_CLIENT_IMAGE)" $(GINKGO) $(GINKGO_FLAGS) --timeout=30m ./test/e2e/...
 
 .PHONY: coverage
-coverage: setup-envtest ## Run unit and integration tests with coverage.
+coverage: setup-envtest kustomize ## Run unit and integration tests with coverage.
 	@K8S_VERSION="$(ENVTEST_K8S_VERSION)"; \
 	if [ -z "$$K8S_VERSION" ]; then echo "ERROR: Failed to detect Kubernetes version"; exit 1; fi; \
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use "$$K8S_VERSION" --bin-dir "$(LOCALBIN)" -p path)" || { \
@@ -181,7 +192,7 @@ coverage: setup-envtest ## Run unit and integration tests with coverage.
 	if [ -z "$$KUBEBUILDER_ASSETS" ]; then \
 		echo "ERROR: envtest reported no asset path for Kubernetes $$K8S_VERSION"; exit 1; \
 	fi; \
-	export KUBEBUILDER_ASSETS; \
+	export KUBEBUILDER_ASSETS KUSTOMIZE="$(KUSTOMIZE)"; \
 	go test -coverprofile=cover.out -covermode=atomic -coverpkg=./api/...,./pkg/... \
 		./api/... ./cmd/... ./pkg/... ./test/integration/... && \
 	go tool cover -func=cover.out | tail -1
@@ -206,6 +217,22 @@ kind-down: kind ## Delete the kind cluster.
 .PHONY: kind-down-ipv6
 kind-down-ipv6: kind ## Delete the IPv6-primary kind cluster.
 	$(MAKE) kind-down KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME_IPV6)
+
+.PHONY: conformance-up
+conformance-up: ## Create the Gateway API conformance cluster.
+	$(MAKE) -C test/conformance up
+
+.PHONY: conformance-deploy
+conformance-deploy: ## Build and deploy the manager into the conformance cluster.
+	$(MAKE) -C test/conformance deploy
+
+.PHONY: conformance-run
+conformance-run: ## Run the Gateway API conformance suite.
+	$(MAKE) -C test/conformance run
+
+.PHONY: conformance-down
+conformance-down: ## Delete the conformance cluster.
+	$(MAKE) -C test/conformance down
 
 ##@ Build
 

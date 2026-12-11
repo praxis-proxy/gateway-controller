@@ -186,7 +186,7 @@ func TestReconcileProxy_RolloutTriggers(t *testing.T) {
 func TestBuildPodTemplate_ConfigMountReceivesUpdates(t *testing.T) {
 	t.Parallel()
 	proxy := guardTestProxy()
-	template := buildPodTemplate(proxy, "revision", configMapName(proxy, "test"), nil, "", "", nil)
+	template := buildPodTemplate(proxyWorkload(proxy), "revision", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil)
 	for _, volume := range template.Spec.Volumes {
 		if volume.Name != configVolumeName {
 			continue
@@ -194,8 +194,8 @@ func TestBuildPodTemplate_ConfigMountReceivesUpdates(t *testing.T) {
 		if volume.ConfigMap == nil {
 			t.Fatal("config volume must project a ConfigMap")
 		}
-		if volume.ConfigMap.Name != configMapName(proxy, "test") {
-			t.Errorf("config source = %q, want live publication %q", volume.ConfigMap.Name, configMapName(proxy, "test"))
+		if volume.ConfigMap.Name != configMapName(proxyWorkload(proxy), "test") {
+			t.Errorf("config source = %q, want live publication %q", volume.ConfigMap.Name, configMapName(proxyWorkload(proxy), "test"))
 		}
 		for _, container := range template.Spec.Containers {
 			for _, mount := range container.VolumeMounts {
@@ -220,7 +220,7 @@ func TestBuildPodTemplate_ConfigAndTLSMounts(t *testing.T) {
 	proxy.Spec.Listeners[0].TLS = &praxisv1alpha1.ListenerTLS{
 		CertificateRef: praxisv1alpha1.LocalReference{Name: "gateway-tls"},
 	}
-	container := buildPodTemplate(proxy, "revision", configMapName(proxy, "test"), nil, "", "", nil).Spec.Containers[0]
+	container := buildPodTemplate(proxyWorkload(proxy), "revision", configMapName(proxyWorkload(proxy), "test"), nil, "", "", nil).Spec.Containers[0]
 	wantArgs := []string{"--config", "/etc/praxis/config/config.yaml"}
 	if !reflect.DeepEqual(container.Args, wantArgs) {
 		t.Errorf("args = %v, want %v", container.Args, wantArgs)

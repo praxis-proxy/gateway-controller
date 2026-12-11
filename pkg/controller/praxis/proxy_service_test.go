@@ -98,7 +98,7 @@ func TestServiceIPFamilies(t *testing.T) {
 					Name: fmt.Sprintf("l%d", i), Port: 8080, BindAddress: b, FilterChains: []string{"chain"},
 				})
 			}
-			families, policy := serviceIPFamilies(proxy)
+			families, policy := serviceIPFamilies(proxyWorkload(proxy))
 			if len(families) != len(tt.wantFamily) {
 				t.Fatalf("families = %v, want %v", families, tt.wantFamily)
 			}
@@ -156,7 +156,7 @@ func TestReconcileService_IPFamilies(t *testing.T) {
 			cl := proxyTestClientBuilder(scheme).WithObjects(proxy).Build()
 			r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
-			if err := r.reconcileService(context.Background(), proxy); err != nil {
+			if err := r.publisher().reconcileService(context.Background(), proxyWorkload(proxy)); err != nil {
 				t.Fatalf("reconcile service: %v", err)
 			}
 			svc := &corev1.Service{}
@@ -277,7 +277,7 @@ func TestRetainedFamilyConflict(t *testing.T) {
 				Spec:       corev1.ServiceSpec{IPFamilies: tt.families},
 			}
 
-			err := retainedFamilyConflict(proxy, svc)
+			err := retainedFamilyConflict(proxyWorkload(proxy), svc)
 			if len(tt.wantMessage) == 0 {
 				if err != nil {
 					t.Fatalf("retainedFamilyConflict = %v, want nil", err)
@@ -467,7 +467,7 @@ func TestReconcileService_RetainsAllocatedNodePorts(t *testing.T) {
 		}).Build()
 	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
-	if err := r.reconcileService(ctx, proxy); err != nil {
+	if err := r.publisher().reconcileService(ctx, proxyWorkload(proxy)); err != nil {
 		t.Fatalf("reconcile service: %v", err)
 	}
 	if nodePort := storedNodePort(t, cl, proxy); nodePort != 31234 {
@@ -477,7 +477,7 @@ func TestReconcileService_RetainsAllocatedNodePorts(t *testing.T) {
 	// The steady state: an unchanged reconcile keeps the allocation
 	// and performs no Service write at all.
 	serviceUpdates.Store(0)
-	if err := r.reconcileService(ctx, proxy); err != nil {
+	if err := r.publisher().reconcileService(ctx, proxyWorkload(proxy)); err != nil {
 		t.Fatalf("second reconcile service: %v", err)
 	}
 	if nodePort := storedNodePort(t, cl, proxy); nodePort != 31234 {
@@ -503,7 +503,7 @@ func TestReconcileService_ClearsNodePortsWhenLeavingNodePortType(t *testing.T) {
 	cl := proxyTestClientBuilder(scheme).WithObjects(proxy, svc).Build()
 	r := &ProxyReconciler{Client: cl, APIReader: cl, Scheme: scheme}
 
-	if err := r.reconcileService(ctx, proxy); err != nil {
+	if err := r.publisher().reconcileService(ctx, proxyWorkload(proxy)); err != nil {
 		t.Fatalf("reconcile service: %v", err)
 	}
 	got := &corev1.Service{}

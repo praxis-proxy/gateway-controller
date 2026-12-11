@@ -1,0 +1,593 @@
+{
+  "files-and-policy": {
+    "startupRevision": "a8a2964a5315",
+    "desiredRevision": "d7229d99e21e",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-files-and-policy",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "a8a2964a5315"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-files-and-policy-config-4492835607f9",
+              "defaultMode": 420
+            }
+          },
+          {
+            "name": "files-94afbf95b5bf",
+            "secret": {
+              "secretName": "parity-keys",
+              "items": [
+                {
+                  "key": "token",
+                  "path": "token"
+                }
+              ],
+              "defaultMode": 420
+            }
+          },
+          {
+            "name": "policies",
+            "configMap": {
+              "name": "parity-files-and-policy-policies-4492835607f9",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              },
+              {
+                "name": "files-94afbf95b5bf",
+                "readOnly": true,
+                "mountPath": "/var/run/praxis/filter-chains/main/files/default/parity-keys"
+              },
+              {
+                "name": "policies",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/policies"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "http"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "http": {
+    "startupRevision": "a8a2964a5315",
+    "desiredRevision": "a9358049447b",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-http",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "a8a2964a5315"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-http-config-3c2b766d3506",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "http"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "insecure": {
+    "startupRevision": "342967e7436b",
+    "desiredRevision": "c7fe4329c300",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-insecure",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "342967e7436b"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-insecure-config-3c2b766d3506",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "http"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "loopback": {
+    "startupRevision": "4820c2e575bf",
+    "desiredRevision": "aca890c5278e",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-loopback",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "4820c2e575bf"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-loopback-config-3c2b766d3506",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              },
+              {
+                "name": "readiness",
+                "containerPort": 19902,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "readiness"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "service-account": {
+    "startupRevision": "bee973de2fdf",
+    "desiredRevision": "326e037ed2ae",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-service-account",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "bee973de2fdf"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-service-account-config-a71983126f8f",
+              "defaultMode": 420
+            }
+          },
+          {
+            "name": "sat-ef7183d70b139f2d111eb19e474b4d10",
+            "projected": {
+              "sources": [
+                {
+                  "serviceAccountToken": {
+                    "audience": "api.example.com",
+                    "expirationSeconds": 7200,
+                    "path": "token"
+                  }
+                }
+              ],
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              }
+            ],
+            "env": [
+              {
+                "name": "API_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "parity-env",
+                    "key": "token"
+                  }
+                }
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              },
+              {
+                "name": "sat-ef7183d70b139f2d111eb19e474b4d10",
+                "readOnly": true,
+                "mountPath": "/var/run/praxis/service-account-tokens/upstream-api"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "http"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "serviceAccountName": "parity-caller",
+        "serviceAccount": "parity-caller",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "tls": {
+    "startupRevision": "bf7af4755625",
+    "desiredRevision": "e8f056bc5c46",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-tls",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "bf7af4755625"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-tls-config-3c2b766d3506",
+              "defaultMode": 420
+            }
+          },
+          {
+            "name": "tls-https",
+            "secret": {
+              "secretName": "parity-tls",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "https",
+                "containerPort": 8443,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              },
+              {
+                "name": "tls-https",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/tls/https"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "https"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  },
+  "two-chains": {
+    "startupRevision": "908b20f9cdce",
+    "desiredRevision": "9167a8807e52",
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/instance": "parity-two-chains",
+          "app.kubernetes.io/managed-by": "gateway-controller",
+          "app.kubernetes.io/name": "praxis"
+        },
+        "annotations": {
+          "praxis.io/startup-revision": "908b20f9cdce"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "praxis-config",
+            "configMap": {
+              "name": "parity-two-chains-config-3c2b766d3506",
+              "defaultMode": 420
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "praxis",
+            "image": "ghcr.io/praxis-proxy/praxis:v0.8.0",
+            "command": [
+              "praxis"
+            ],
+            "args": [
+              "--config",
+              "/etc/praxis/config/config.yaml"
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {},
+            "volumeMounts": [
+              {
+                "name": "praxis-config",
+                "readOnly": true,
+                "mountPath": "/etc/praxis/config"
+              }
+            ],
+            "readinessProbe": {
+              "tcpSocket": {
+                "port": "http"
+              },
+              "initialDelaySeconds": 5,
+              "timeoutSeconds": 2,
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "failureThreshold": 3
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "imagePullPolicy": "IfNotPresent"
+          }
+        ],
+        "restartPolicy": "Always",
+        "terminationGracePeriodSeconds": 30,
+        "dnsPolicy": "ClusterFirst",
+        "securityContext": {},
+        "schedulerName": "default-scheduler"
+      }
+    }
+  }
+}

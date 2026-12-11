@@ -69,6 +69,23 @@ linters:
               desc: the praxis layer must not depend on the aigateway API
             - pkg: github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway
               desc: the praxis layer must not depend on the aigateway controllers
+        # the same one-way edge for the gateway api layer
+        core-must-not-import-gatewayapi:
+          files:
+            - "**/api/praxis/**"
+            - "**/pkg/controller/praxis/**"
+          deny:
+            - pkg: github.com/praxis-proxy/gateway-controller/pkg/controller/gatewayapi
+              desc: the praxis layer must not depend on the gateway api controllers
+        # the gateway api layer builds on the praxis layer alone
+        gatewayapi-must-not-import-aigateway:
+          files:
+            - "**/pkg/controller/gatewayapi/**"
+          deny:
+            - pkg: github.com/praxis-proxy/gateway-controller/api/aigateway
+              desc: the gateway api layer must not depend on the aigateway API
+            - pkg: github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway
+              desc: the gateway api layer must not depend on the aigateway controllers
     revive:
       rules:
         - name: comment-spacings

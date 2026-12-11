@@ -329,7 +329,7 @@ func TestResolveReferences_ServiceAccount(t *testing.T) {
 			reader := interceptor.NewClient(base, tt.readerFuncs)
 			r := &ProxyReconciler{Client: base, APIReader: reader, Scheme: scheme}
 
-			got := r.resolveReferences(context.Background(), proxy, nil)
+			got := r.publisher().resolveReferences(context.Background(), proxyWorkload(proxy), nil)
 			if len(got) != tt.wantLen {
 				t.Fatalf("resolveReferences() len = %d, want %d: %v", len(got), tt.wantLen, got)
 			}

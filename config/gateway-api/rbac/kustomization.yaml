@@ -1,0 +1,5 @@
+# the prefix config/default gives the core roles, so these sit beside them
+namePrefix: gateway-controller-
+
+resources:
+  - ../../rbac/gatewayapi

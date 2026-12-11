@@ -1,0 +1,83 @@
+# the role lets the manager patch any pod, which prompt delivery needs: an
+# annotation on a gateway's pods makes their kubelet sync the config volume
+# at once. a pod's image is mutable, so this holds the manager's service
+# account to changing that annotation on pods this controller manages, and
+# denies it everything else on pods. config/gateway-api fills in the quoted
+# namespace and name of the service account.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: gatewayapi-pod-patches
+  labels:
+    app.kubernetes.io/name: gateway-controller
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: ["pods", "pods/*"]
+  matchConditions:
+    # kept to a plain comparison, as an error here would fail every pod
+    # request in the cluster
+    - name: manager
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:' + 'system' + ':' + 'controller-manager'
+  variables:
+    # the annotations prompt delivery writes, as pkg/controller/praxis names
+    # them; a unit test of the layer fails when the two differ
+    - name: prompts
+      expression: "['praxis.io/config-revision', 'praxis.io/config-prompted-at', 'praxis.io/config-prompts']"
+    - name: before
+      expression: "oldObject.metadata.?annotations.orValue({})"
+    - name: after
+      expression: "object.metadata.?annotations.orValue({})"
+    # a request on the pod itself leaves subResource out
+    - name: patch
+      expression: "request.operation == 'UPDATE' && (!has(request.subResource) || request.subResource == '')"
+  validations:
+    - expression: "variables.patch"
+      reason: Forbidden
+      messageExpression: >-
+        'the gateway controller may only patch pods, to change their config prompt annotations, not '
+        + request.operation + ' them' + (has(request.subResource) ? ' through ' + request.subResource : '')
+    - expression: >-
+        !variables.patch ||
+        oldObject.metadata.?labels[?'app.kubernetes.io/managed-by'].orValue('') == 'gateway-controller'
+      reason: Forbidden
+      message: >-
+        the gateway controller may only patch pods labelled app.kubernetes.io/managed-by=gateway-controller
+    - expression: "!variables.patch || object.spec == oldObject.spec"
+      reason: Forbidden
+      message: the gateway controller may not change a pod's spec, only its config prompt annotations
+    - expression: >-
+        !variables.patch ||
+        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({}) &&
+        object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+        object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+        object.metadata.?generateName.orValue('') == oldObject.metadata.?generateName.orValue('')
+      reason: Forbidden
+      message: >-
+        the gateway controller may not change a pod's labels, owners, finalizers or generateName, only its config
+        prompt annotations
+    - expression: >-
+        !variables.patch ||
+        variables.after.all(key, key in variables.prompts ||
+        key in variables.before && variables.before[key] == variables.after[key]) &&
+        variables.before.all(key, key in variables.prompts || key in variables.after)
+      reason: Forbidden
+      messageExpression: >-
+        'the gateway controller may change no annotation of a pod but ' + variables.prompts.join(', ')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: gatewayapi-pod-patches
+  labels:
+    app.kubernetes.io/name: gateway-controller
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  policyName: gatewayapi-pod-patches
+  validationActions: [Deny]
