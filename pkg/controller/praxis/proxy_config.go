@@ -232,10 +232,11 @@ func renderReadinessListener(spec *praxisv1alpha1.ProxySpec, primary corev1.IPFa
 }
 
 type nativeConfig struct {
-	Admin           *nativeAdmin     `json:"admin,omitempty"`
-	InsecureOptions *nativeInsecure  `json:"insecure_options,omitempty"`
-	Listeners       []nativeListener `json:"listeners"`
-	FilterChains    []nativeChain    `json:"filter_chains,omitempty"`
+	Admin           *nativeAdmin                     `json:"admin,omitempty"`
+	InsecureOptions *nativeInsecure                  `json:"insecure_options,omitempty"`
+	Listeners       []nativeListener                 `json:"listeners"`
+	FilterChains    []nativeChain                    `json:"filter_chains,omitempty"`
+	Clusters        []praxisv1alpha1.UpstreamCluster `json:"clusters,omitempty"`
 }
 
 type nativeAdmin struct {
@@ -369,7 +370,7 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 	if err != nil {
 		return nil, fmt.Errorf("plan service account tokens: %w", err)
 	}
-	cfg := nativeConfig{}
+	cfg := nativeConfig{Clusters: spec.Clusters}
 	rendered := &renderedConfig{
 		TokenProjections: tokens,
 		PolicyDocuments:  map[string]string{},
@@ -977,8 +978,8 @@ func desiredRevision(spec *praxisv1alpha1.ProxySpec, config string, tokens []ser
 }
 
 // computeStartupRevision hashes the settings that require a Praxis restart.
-// Filter contents reload from the live ConfigMap; scaling and Service settings
-// do not affect the running process configuration.
+// Top-level clusters are included because discovery subrequests depend on
+// them. Filter contents reload from the live ConfigMap.
 func computeStartupRevision(spec *praxisv1alpha1.ProxySpec) (string, error) {
 	tokens, err := planServiceAccountTokens(spec.ServiceAccountTokens)
 	if err != nil {
@@ -988,6 +989,9 @@ func computeStartupRevision(spec *praxisv1alpha1.ProxySpec) (string, error) {
 }
 
 func startupRevisionWithTokens(spec *praxisv1alpha1.ProxySpec, tokens []serviceAccountTokenPlan) (string, error) {
-	return computeRevision(spec.Listeners, spec.Admin, spec.InsecureOptions, spec.Image, spec.SecretEnv,
-		spec.ServiceAccountName, tokens)
+	parts := []any{spec.Listeners, spec.Admin, spec.InsecureOptions, spec.Image, spec.SecretEnv, spec.ServiceAccountName, tokens}
+	if len(spec.Clusters) != 0 {
+		parts = append(parts, spec.Clusters)
+	}
+	return computeRevision(parts...)
 }

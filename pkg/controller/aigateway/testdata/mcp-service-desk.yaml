@@ -1,0 +1,48 @@
+tenant:
+  apiVersion: aigateway.praxis.io/v1alpha1
+  kind: Tenant
+  metadata:
+    name: it-support
+    namespace: it-support
+  spec:
+    authorizedIdentities:
+      - type: OIDC
+gateway:
+  apiVersion: aigateway.praxis.io/v1alpha1
+  kind: AIGateway
+  metadata:
+    name: it-support-gateway
+    namespace: it-support
+  spec:
+    tenantRef: {name: it-support}
+    endpoint: {port: 8080}
+    mcp: {}
+    governance:
+      authentication:
+        - type: OIDC
+          issuerURL: https://idp.example.test/realms/it-support
+          audiences: [it-support-gateway]
+mcpGovernance:
+  toolRole: support-lead
+providers:
+  - name: knowledge-base
+    endpoint: http://127.0.0.1:18081/mcp
+  - name: service-desk
+    endpoint: http://127.0.0.1:18082/mcp
+publication:
+  governance:
+    audiences: [it-support-publication]
+    toolRole: incident-lead
+  providers:
+    - providerRef: knowledge-base
+      prefix: knowledge_
+      callPolicyTool: knowledge_search
+      fixtureCallKey: knowledge-call-fixture
+    - providerRef: service-desk
+      prefix: tickets_
+      callPolicyTool: tickets_escalate
+      exchange:
+        tokenURL: https://idp.example.test/realms/it-support/protocol/openid-connect/token
+        clientID: it-support-gateway
+        audience: service-desk
+        clientSecretEnv: MCP_PROTOTYPE_EXCHANGE_SECRET

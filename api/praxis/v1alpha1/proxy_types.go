@@ -62,6 +62,12 @@ type ProxySpec struct {
 	// +listMapKey=name
 	FilterChains []ProxyFilterChain `json:"filterChains,omitempty"`
 
+	// clusters defines upstreams shared by the listener pipelines and filter subrequests.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Clusters []UpstreamCluster `json:"clusters,omitempty"`
+
 	// listeners is a non-empty list of listeners, keyed by unique name.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
@@ -76,6 +82,19 @@ type ProxySpec struct {
 	// insecureOptions configures insecure runtime options that relax safety defaults.
 	// +optional
 	InsecureOptions *InsecureOptions `json:"insecureOptions,omitempty"`
+}
+
+// UpstreamCluster defines a named set of upstream endpoints.
+type UpstreamCluster struct {
+	// name identifies the cluster in filter configuration.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+
+	// endpoints lists the runtime addresses for this cluster.
+	// +required
+	// +kubebuilder:validation:MinItems=1
+	Endpoints []string `json:"endpoints"`
 }
 
 // ServiceAccountToken declares a projected token for the Proxy's ServiceAccount.

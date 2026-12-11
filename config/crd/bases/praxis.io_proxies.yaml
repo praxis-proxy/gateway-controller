@@ -65,6 +65,31 @@ spec:
                 required:
                 - address
                 type: object
+              clusters:
+                description: clusters defines upstreams shared by the listener pipelines
+                  and filter subrequests.
+                items:
+                  description: UpstreamCluster defines a named set of upstream endpoints.
+                  properties:
+                    endpoints:
+                      description: endpoints lists the runtime addresses for this
+                        cluster.
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    name:
+                      description: name identifies the cluster in filter configuration.
+                      minLength: 1
+                      type: string
+                  required:
+                  - endpoints
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               filterChains:
                 description: filterChains defines reusable filter chains, referenced
                   by name from listeners.
