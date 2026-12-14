@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -43,9 +44,18 @@ const (
 	rejectedUpdateHoldDuration = 15 * time.Second
 	proxyRequestTimeout        = 10 * time.Second
 	proxyPollInterval          = 2 * time.Second
-	proxyInitialPort           = int32(18080)
-	proxyUpdatedPort           = int32(18081)
-	adminAPIPort               = 19901
+	// probeInterval samples well below proxyPollInterval so an outage
+	// shorter than one poll of the surrounding assertions is still seen;
+	// probeRequestTimeout keeps a hung request short enough to record as
+	// a failure and resume, rather than stalling the probe.
+	probeInterval       = 250 * time.Millisecond
+	probeRequestTimeout = 5 * time.Second
+	// minProbeRequests rejects a probe that died early, whose empty
+	// record would otherwise read as uninterrupted traffic.
+	minProbeRequests = 10
+	proxyInitialPort = int32(18080)
+	proxyUpdatedPort = int32(18081)
+	adminAPIPort     = 19901
 	// missingPolicyName is referenced but never created, so rendering
 	// fails on an unresolvable reference.
 	missingPolicyName = "missing-guard"
@@ -175,6 +185,42 @@ var _ = Describe("Proxy runtime", func() {
 			// past the failure would be visible on live traffic rather
 			// than only in the ConfigMap.
 			By("rejecting an update that references a Policy that does not exist")
+			// Probing starts before the update, so the transition is
+			// under test and not just the states either side of it: a
+			// check begun after the rejection was reported would accept
+			// an outage that recovered before its first request.
+			probe := startTrafficProbe(ctx, key, proxyInitialPort, "v2")
+			// Stop the probe on the failure paths, where the drain below
+			// is skipped, and summarise the record there — only the
+			// assertions below read it, so a spec failing on anything
+			// else discards what the probe saw. One line, not the
+			// entries: enough to say whether traffic broke and to
+			// justify a re-run, without repeating a rendered record.
+			DeferCleanup(func() {
+				probe.stop()
+				failures := probe.failures()
+				if !CurrentSpecReport().Failed() || len(failures) == 0 {
+					return
+				}
+				GinkgoWriter.Printf("traffic probe: %d failures, %d successes, first %s, last %s\n",
+					len(failures), probe.successCount(), failures[0], failures[len(failures)-1])
+			})
+			// Confirm the probe is live and already serving v2, or the
+			// window it exists to cover starts unprobed. Failures count
+			// from here: the wait above proved the Service serves v2, so
+			// one failing now is a regression, not a converging cluster.
+			//
+			// The record is asserted before the success count. Both a
+			// wrong body and an unreachable Service leave the count at
+			// zero, and only the record tells them apart.
+			Eventually(func(gom Gomega) {
+				gom.Expect(probe.failures()).To(BeEmpty(),
+					"live traffic was already failing before the rejected update was submitted")
+				gom.Expect(probe.successCount()).To(BeNumerically(">", 0),
+					"the traffic probe completed no request against the Service")
+			}).WithContext(ctx).
+				WithTimeout(proxyRequestTimeout).WithPolling(probeInterval).Should(Succeed())
+
 			// Guard the test, not the controller: the baseline must be the
 			// settled status of the generation now serving. The waits above
 			// observe the ConfigMap and live traffic, never the status, so
@@ -231,10 +277,9 @@ var _ = Describe("Proxy runtime", func() {
 				// wait above succeeded, would otherwise go unnoticed.
 				expectRejectedUpdateStatus(gom, ctx, key, publishedGeneration, publishedRevision)
 
-				body, err := proxyServiceBody(ctx, key, proxyInitialPort)
-				gom.Expect(err).NotTo(HaveOccurred())
-				gom.Expect(body).To(Equal("v2"), "a rejected update must not reach live traffic")
-
+				// Live traffic is not sampled here: the probe covers
+				// this window continuously, and a body assertion every
+				// poll would repeat a subset of what it records.
 				deployment := &appsv1.Deployment{}
 				gom.Expect(k8sClient.Get(ctx, key, deployment)).To(Succeed())
 				gom.Expect(deployment.Spec.Template).To(Equal(originalTemplate))
@@ -253,6 +298,19 @@ var _ = Describe("Proxy runtime", func() {
 					"a rejected update must not replace the pod or restart its containers")
 			}).WithContext(ctx).WithTimeout(rejectedUpdateHoldDuration).
 				WithPolling(proxyPollInterval).Should(Succeed())
+
+			// Stop before the spec is restored: from there the Service
+			// is meant to serve v3, and a probe still expecting v2 would
+			// record the intended change as an outage.
+			By("confirming no request was lost from before the update until the end of the observation window")
+			probe.stop()
+			// The whole record is asserted at once, so recovery later in
+			// the window cannot hide an interruption earlier in it.
+			Expect(probe.failures()).To(BeEmpty(),
+				"a rejected update must not interrupt traffic: every failed, timed out, "+
+					"or unexpected response observed across the rejection is listed above")
+			Expect(probe.successCount()).To(BeNumerically(">=", minProbeRequests),
+				"the traffic probe stopped early, so an uninterrupted record proves nothing")
 
 			// Nothing requeues a render failure: the reconcile returns
 			// neither an error nor a RequeueAfter, so recovery is driven by
@@ -573,6 +631,105 @@ func proxyServiceBody(ctx context.Context, key client.ObjectKey, port int32) (st
 		return "", fmt.Errorf("request Service %s:%d: %w", key, port, err)
 	}
 	return string(body), nil
+}
+
+// trafficProbe requests a Proxy Service back to back in the background,
+// recording every outcome that is not the expected body: a transport
+// error, a timed out request, or a response the runtime should not serve.
+//
+// It asserts nothing itself — a Gomega failure raised from a goroutine
+// Ginkgo did not start is attributed to whichever spec is running — so it
+// accumulates and the spec fails on the record. Nothing clears that
+// record: a later success cannot erase an earlier failure, which is the
+// point of probing continuously rather than sampling after the fact.
+type trafficProbe struct {
+	mu        sync.Mutex
+	succeeded int
+	recorded  []string
+
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+// startTrafficProbe begins probing key's Service on port and returns
+// immediately. The caller must stop the probe before want stops being
+// the expected body, and through DeferCleanup as well so the goroutine
+// does not outlive a failing spec.
+func startTrafficProbe(
+	ctx context.Context, key client.ObjectKey, port int32, want string,
+) *trafficProbe {
+	probeCtx, cancel := context.WithCancel(ctx)
+	probe := &trafficProbe{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(probe.done)
+		for {
+			started := time.Now()
+			requestCtx, requestCancel := context.WithTimeout(probeCtx, probeRequestTimeout)
+			body, err := proxyServiceBody(requestCtx, key, port)
+			requestCancel()
+			switch {
+			case probeCtx.Err() != nil:
+				// Stopped by the spec. A request cancelled by that stop
+				// reports an error like any other; it is not an outage.
+				return
+			case err != nil:
+				probe.record(fmt.Sprintf("%s: request failed after %s: %v",
+					started.Format(time.RFC3339Nano),
+					time.Since(started).Round(time.Millisecond), err))
+			case body != want:
+				// Bounded: an unexpected body is whatever the runtime
+				// returned, perhaps an error page far longer than the
+				// static response expected here.
+				probe.record(fmt.Sprintf("%s: served %.200q, want %q",
+					started.Format(time.RFC3339Nano), body, want))
+			default:
+				probe.succeed()
+			}
+			select {
+			case <-probeCtx.Done():
+				return
+			case <-time.After(probeInterval):
+			}
+		}
+	}()
+	return probe
+}
+
+func (p *trafficProbe) record(failure string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.recorded = append(p.recorded, failure)
+}
+
+func (p *trafficProbe) succeed() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.succeeded++
+}
+
+// failures returns the outcomes recorded so far, oldest first.
+func (p *trafficProbe) failures() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.recorded...)
+}
+
+// successCount returns how many requests have returned the expected body.
+func (p *trafficProbe) successCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.succeeded
+}
+
+// stop ends the probe and waits for the in-flight request to return, so
+// the record is final when it returns. Calling it more than once is
+// safe: the drain stops the probe, and DeferCleanup stops it again.
+func (p *trafficProbe) stop() {
+	p.once.Do(func() {
+		p.cancel()
+		<-p.done
+	})
 }
 
 // proxyPodRestarts returns the per-container restart counts of the pods in
