@@ -1,7 +1,14 @@
 version: 2
 updates:
+  # Watch the nested example module too: a root-only bump leaves it
+  # resolving shared dependencies at versions its own go.mod does not list.
+  # One entry so the group, cooldown and ignore rules cover both directories.
+  # Updates are still raised per directory, so a bump shared by both modules
+  # needs a `make tidy` commit on the PR.
   - package-ecosystem: "gomod"
-    directory: "/"
+    directories:
+      - "/"
+      - "/examples/praxis-core-consumer"
     cooldown:
       default-days: 7
     schedule:

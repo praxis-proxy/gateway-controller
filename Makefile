@@ -31,6 +31,11 @@ help: ## Display this help.
 
 ##@ Development
 
+# CRD and object generation read ./api/... rather than ./...: controller-gen
+# walks the filesystem instead of expanding Go patterns, so a recursive root
+# path descends into examples/praxis-core-consumer and loads it as its own
+# module. All CRD and object markers live under api/.
+#
 # RBAC is generated once per API layer rather than once for the whole tree.
 # The two layers are sibling packages, so each path selects one of them
 # without having to exclude the other.
@@ -41,7 +46,7 @@ help: ## Display this help.
 # review before it can reach a consumer.
 .PHONY: manifests
 manifests: controller-gen ## Generate CRD and RBAC manifests.
-	$(CONTROLLER_GEN) crd paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(CONTROLLER_GEN) crd paths="./api/..." output:crd:artifacts:config=config/crd/bases
 	$(CONTROLLER_GEN) rbac:roleName=manager-role paths="./pkg/controller/praxis/..." \
 		output:rbac:artifacts:config=config/rbac
 	$(CONTROLLER_GEN) rbac:roleName=aigateway-manager-role paths="./pkg/controller/aigateway/..." \
@@ -49,7 +54,7 @@ manifests: controller-gen ## Generate CRD and RBAC manifests.
 
 .PHONY: generate
 generate: controller-gen ## Generate deepcopy implementations.
-	$(CONTROLLER_GEN) object paths="./..."
+	$(CONTROLLER_GEN) object paths="./api/..."
 
 # The verify-* targets are intended for CI against a clean checkout, and are
 # run individually so a failure names the step that produced it. They check
@@ -62,9 +67,16 @@ verify-manifests: manifests ## Fail if generated manifests are not committed.
 verify-generate: generate ## Fail if generated deepcopy code is not committed.
 	$(call verify-clean,'*zz_generated*',generate)
 
+# Covers the nested example module too. A root-only tidy leaves it resolving
+# shared dependencies at versions it does not list, which fails every target
+# that loads it.
+GO_MOD_FILES := go.mod go.sum \
+                examples/praxis-core-consumer/go.mod \
+                examples/praxis-core-consumer/go.sum
+
 .PHONY: verify-tidy
-verify-tidy: tidy ## Fail if go.mod or go.sum are not tidy.
-	$(call verify-clean,go.mod go.sum,tidy)
+verify-tidy: tidy ## Fail if go.mod or go.sum are not tidy, in either module.
+	$(call verify-clean,$(GO_MOD_FILES),tidy)
 
 # The praxis core layer can be imported as a library by downstream controllers
 # (docs/PRAXIS_CORE_IMPORT.md). examples/praxis-core-consumer is a nested
@@ -116,8 +128,9 @@ lint-extra: actionlint shellcheck ## Lint things Go tooling does not cover.
 	$(SHELLCHECK) hack/*.sh
 
 .PHONY: tidy
-tidy: ## Tidy go.mod and go.sum.
+tidy: ## Tidy go.mod and go.sum, including the nested example module.
 	go mod tidy
+	cd examples/praxis-core-consumer && go mod tidy
 
 ##@ Test
 
