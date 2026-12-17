@@ -9,14 +9,14 @@ set -euo pipefail
 #   KIND_CLUSTER_NAME  cluster name (default: gateway-controller-dev)
 #   KIND_CONFIG        kind config (default: hack/kind-config.yaml)
 #   GWAPI_VERSION      Gateway API CRD version (default: v1.5.1)
-#   METALLB_VERSION    MetalLB version (default: v0.14.9)
+#   METALLB_VERSION    MetalLB version (default: v0.16.2)
 #
 # Projects should copy this file and add project-specific
 # deployment functions after the common infrastructure.
 
 CLUSTER_NAME="${KIND_CLUSTER_NAME:-gateway-controller-dev}"
 GWAPI_VERSION="${GWAPI_VERSION:-v1.5.1}"
-METALLB_VERSION="${METALLB_VERSION:-v0.14.9}"
+METALLB_VERSION="${METALLB_VERSION:-v0.16.2}"
 CONTAINER_ENGINE="${CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}"
 KIND="${KIND:-kind}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,7 +30,7 @@ KIND_PROVIDER="${KIND_EXPERIMENTAL_PROVIDER:-$(basename "${CONTAINER_ENGINE}")}"
 # ---------------------------------------------------------------------------
 
 create_cluster() {
-    if KIND_EXPERIMENTAL_PROVIDER="${KIND_PROVIDER}" ${KIND} get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
+    if KIND_EXPERIMENTAL_PROVIDER="${KIND_PROVIDER}" ${KIND} get clusters 2>/dev/null | grep -Fx -- "${CLUSTER_NAME}" > /dev/null; then
         echo "==> Cluster '${CLUSTER_NAME}' already exists, reusing."
     else
         echo "==> Creating KIND cluster '${CLUSTER_NAME}'..."

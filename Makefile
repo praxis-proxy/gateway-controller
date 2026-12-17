@@ -282,10 +282,10 @@ GINKGO ?= $(LOCALBIN)/ginkgo
 
 ## Tool Versions
 CONTROLLER_TOOLS_VERSION ?= v0.23.0
-GOLANGCI_LINT_VERSION ?= v2.15.0
-KUSTOMIZE_VERSION ?= v5.8.1
+GOLANGCI_LINT_VERSION ?= v2.16.0
+KUSTOMIZE_VERSION ?= v5.8.3
 ACTIONLINT_VERSION ?= v1.7.12
-SHELLCHECK_VERSION ?= v0.11.0
+SHELLCHECK_VERSION ?= v0.12.0
 KIND_VERSION ?= v0.33.0
 # Resolved from go.mod so ginkgo version matches the test suite
 GINKGO_VERSION ?= $(call gomodver,github.com/onsi/ginkgo/v2)
