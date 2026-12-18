@@ -1,4 +1,5 @@
 bin/
 cover.out
 .claude/settings.local.json
+.vscode/
 examples/praxis-core-consumer/.generated/

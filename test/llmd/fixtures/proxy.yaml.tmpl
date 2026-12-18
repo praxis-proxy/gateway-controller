@@ -1,0 +1,46 @@
+apiVersion: praxis.io/v1alpha1
+kind: Proxy
+metadata:
+  name: {{ .Name }}
+  namespace: llmd-e2e
+spec:
+  image: {{ printf "%q" .Image }}
+  service:
+    type: {{ .ServiceType }}
+  insecureOptions:
+    allowPrivateEndpoints: true
+    allowPrivateUpstreams: true
+  listeners:
+    - name: inference
+      port: 8080
+      filterChains: [llmd]
+  filterChains:
+    - name: llmd
+      filters:
+        - name: derive-model
+          inlineFilter:
+            type: model_to_header
+            config:
+              header: X-Gateway-Model-Name
+        - name: pick-worker
+          inlineFilter:
+            type: ext_proc
+            config:
+              target: {{ .PickerURL }}
+              defer_request_processing: true
+              endpoint_picker_protocol: true
+              message_timeout_ms: 5000
+              lifecycle_timeout_ms: 10000
+              status_on_error: 503
+              processing_mode:
+                request_body_mode: full_duplex_streamed
+                response_header_mode: send
+                response_body_mode: full_duplex_streamed
+        - name: route-to-worker
+          inlineFilter:
+            type: endpoint_selector
+            config:
+              source_header: x-gateway-destination-endpoint
+              required: true
+              status_on_required_failure: 503
+              strip_header: true

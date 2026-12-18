@@ -1,0 +1,76 @@
+apiVersion: praxis.io/v1alpha1
+kind: Proxy
+metadata:
+  name: {{ .Name }}
+  namespace: llmd-e2e
+spec:
+  image: {{ printf "%q" .Image }}
+  service:
+    type: LoadBalancer
+  insecureOptions:
+    allowPrivateEndpoints: true
+    allowPrivateUpstreams: true
+  listeners:
+    - name: stable-only
+      port: 8080
+      filterChains: [stable-only]
+    - name: canary-only
+      port: 8081
+      filterChains: [canary-only]
+    - name: split
+      port: 8082
+      filterChains: [split]
+  filterChains:
+    - name: stable-only
+      filters:
+        - name: route
+          inlineFilter:
+            type: router
+            config:
+              routes:
+                - path_prefix: "/"
+                  cluster: rollout
+        - name: balance
+          inlineFilter:
+            type: load_balancer
+            config:
+              clusters:
+                - name: rollout
+                  endpoints: ["{{ .StableProxy }}.llmd-e2e.svc.cluster.local:8080"]
+    - name: canary-only
+      filters:
+        - name: route
+          inlineFilter:
+            type: router
+            config:
+              routes:
+                - path_prefix: "/"
+                  cluster: rollout
+        - name: balance
+          inlineFilter:
+            type: load_balancer
+            config:
+              clusters:
+                - name: rollout
+                  endpoints: ["{{ .CanaryProxy }}.llmd-e2e.svc.cluster.local:8080"]
+    - name: split
+      filters:
+        - name: route
+          inlineFilter:
+            type: router
+            config:
+              routes:
+                - path_prefix: "/"
+                  cluster: rollout
+        - name: balance
+          inlineFilter:
+            type: load_balancer
+            config:
+              clusters:
+                - name: rollout
+                  load_balancer_strategy: round_robin
+                  endpoints:
+                    - address: "{{ .StableProxy }}.llmd-e2e.svc.cluster.local:8080"
+                      weight: 4
+                    - address: "{{ .CanaryProxy }}.llmd-e2e.svc.cluster.local:8080"
+                      weight: 1
