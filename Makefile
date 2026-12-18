@@ -344,6 +344,11 @@ setup-envtest: envtest ## Download the binaries required for ENVTEST.
 		exit 1; \
 	}
 
+# Check cached links against the pins on every run. Leave explicit tool paths alone.
+.PHONY: $(filter $(LOCALBIN)/setup-envtest,$(ENVTEST))
+.PHONY: $(filter $(LOCALBIN)/kind,$(KIND))
+.PHONY: $(filter $(LOCALBIN)/ginkgo,$(GINKGO))
+
 .PHONY: envtest
 envtest: $(ENVTEST) ## Install setup-envtest locally if necessary.
 $(ENVTEST): | $(LOCALBIN)
