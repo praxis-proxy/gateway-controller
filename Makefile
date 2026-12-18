@@ -298,6 +298,11 @@ define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
 
+# Recheck managed tools when their pins change, even if the symlink already exists.
+.PHONY: $(filter $(LOCALBIN)/kustomize,$(KUSTOMIZE))
+.PHONY: $(filter $(LOCALBIN)/golangci-lint,$(GOLANGCI_LINT))
+.PHONY: $(filter $(LOCALBIN)/shellcheck,$(SHELLCHECK))
+
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Install kustomize.
 $(KUSTOMIZE): | $(LOCALBIN)
@@ -308,8 +313,12 @@ $(KUSTOMIZE): | $(LOCALBIN)
 .PHONY: shellcheck
 shellcheck: $(SHELLCHECK) ## Install shellcheck.
 $(SHELLCHECK): | $(LOCALBIN)
-	rm -f $@*; \
-	set -e ;\
+	@set -e; \
+	if [ -f "$@-$(SHELLCHECK_VERSION)" ]; then \
+		ln -sf "$@-$(SHELLCHECK_VERSION)" "$@"; \
+		exit 0; \
+	fi; \
+	rm -f "$@"; \
 	os="$$(uname -s | tr '[:upper:]' '[:lower:]')" ;\
 	arch="$$(uname -m)"; [ "$$arch" = "arm64" ] && arch=aarch64 ;\
 	echo "Downloading shellcheck $(SHELLCHECK_VERSION) ($$os.$$arch)" ;\
