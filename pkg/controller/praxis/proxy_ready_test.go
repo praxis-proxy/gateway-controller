@@ -101,8 +101,8 @@ func TestSetDeploymentReadyStatus_ProgressDeadline(t *testing.T) {
 		wantReason   string
 		wantDeadline bool
 	}{
-		{name: "stalled with old replica serving", ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RollingOut", wantDeadline: true},
-		{name: "stalled without serving replicas", progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "NoReadyReplicas", wantDeadline: true},
+		{name: "stalled with old replica serving", ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RolloutFailed", wantDeadline: true},
+		{name: "stalled without serving replicas", progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RolloutFailed", wantDeadline: true},
 		{name: "previous generation failure", stale: true, ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RollingOut"},
 		{name: "progressing", ready: 1, progressing: corev1.ConditionTrue, reason: "ReplicaSetUpdated", wantReason: "RollingOut"},
 		{name: "different failure", ready: 1, progressing: corev1.ConditionFalse, reason: "ReplicaSetCreateError", wantReason: "RollingOut"},

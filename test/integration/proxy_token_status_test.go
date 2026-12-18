@@ -211,19 +211,12 @@ var _ = Describe("Proxy token projection status", func() {
 		// Envtest has no Deployment controller; these writes model its observations.
 		observeRollout := func(updated int32, progressing corev1.ConditionStatus, reason string) {
 			GinkgoHelper()
-			Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-				deployment := &appsv1.Deployment{}
-				if err := k8sClient.Get(ctx, key, deployment); err != nil {
-					return err
-				}
-				deployment.Status = appsv1.DeploymentStatus{
-					ObservedGeneration: deployment.Generation, Replicas: 1, ReadyReplicas: 1, UpdatedReplicas: updated,
-					Conditions: []appsv1.DeploymentCondition{{
-						Type: appsv1.DeploymentProgressing, Status: progressing, Reason: reason,
-					}},
-				}
-				return k8sClient.Status().Update(ctx, deployment)
-			})).To(Succeed())
+			setDeploymentStatus(ctx, key, func(deployment *appsv1.Deployment) {
+				deployment.Status.Replicas, deployment.Status.ReadyReplicas, deployment.Status.UpdatedReplicas = 1, 1, updated
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{{
+					Type: appsv1.DeploymentProgressing, Status: progressing, Reason: reason,
+				}}
+			})
 		}
 		expectReady := func(status metav1.ConditionStatus, reason string) {
 			GinkgoHelper()
@@ -243,7 +236,7 @@ var _ = Describe("Proxy token projection status", func() {
 		observeRollout(1, corev1.ConditionTrue, "NewReplicaSetAvailable")
 		expectReady(metav1.ConditionTrue, "DeploymentReady")
 		observeRollout(0, corev1.ConditionFalse, "ProgressDeadlineExceeded")
-		expectReady(metav1.ConditionFalse, "RollingOut")
+		expectReady(metav1.ConditionFalse, "RolloutFailed")
 		gen = update(func(p *praxisv1alpha1.Proxy) {
 			p.Spec.ServiceAccountTokens = nil
 			p.Spec.FilterChains[0].Filters[0].InlineFilter.Config = &runtime.RawExtension{Raw: []byte(`{"name":"invalid"}`)}
