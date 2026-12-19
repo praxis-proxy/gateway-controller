@@ -210,6 +210,14 @@ type ProxyCluster struct {
 	// +optional
 	TrustedPrivateEndpoints []string `json:"trustedPrivateEndpoints,omitempty"`
 
+	// files declares named file dependencies resolvable in tls and config as
+	// praxis://files/<name>, backed by Secrets or ConfigMaps.
+	// serviceAccountTokenRef is not supported.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Files []FileReference `json:"files,omitempty"`
+
 	// config is additional Praxis cluster configuration (for example
 	// load_balancer_strategy, health_check, retry_policy and slow_start),
 	// flattened beside the typed fields in native config. It may not set
@@ -336,6 +344,33 @@ type ClusterTLS struct {
 	// verify controls upstream certificate verification. Defaults to true in Praxis.
 	// +optional
 	Verify *bool `json:"verify,omitempty"`
+
+	// ca is the PEM CA bundle that verifies upstream certificates, as a
+	// praxis://files/<name> reference to one of the cluster's files, which
+	// must set key.
+	// +optional
+	CA *ClusterFileURI `json:"ca,omitempty"`
+
+	// clientCertificate is the certificate and key presented to the upstream
+	// for mutual TLS. Both reference cluster files that must set key.
+	// +optional
+	ClientCertificate *ClusterClientCertificate `json:"clientCertificate,omitempty"`
+}
+
+// ClusterFileURI references one of the cluster's files as praxis://files/<name>.
+// +kubebuilder:validation:MaxLength=78
+// +kubebuilder:validation:Pattern=`^praxis://files/[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+type ClusterFileURI string
+
+// ClusterClientCertificate is a PEM client certificate and private key.
+type ClusterClientCertificate struct {
+	// certificate is the PEM certificate chain file.
+	// +kubebuilder:validation:Required
+	Certificate ClusterFileURI `json:"certificate"`
+
+	// key is the PEM private key file.
+	// +kubebuilder:validation:Required
+	Key ClusterFileURI `json:"key"`
 }
 
 // ProxyService configures the Service for the proxy.

@@ -141,6 +141,80 @@ spec:
                       x-kubernetes-list-map-keys:
                       - address
                       x-kubernetes-list-type: map
+                    files:
+                      description: |-
+                        files declares named file dependencies resolvable in tls and config as
+                        praxis://files/<name>, backed by Secrets or ConfigMaps.
+                        serviceAccountTokenRef is not supported.
+                      items:
+                        description: |-
+                          FileReference declares a named file dependency the controller resolves
+                          from a Secret, ConfigMap or Proxy token projection, addressable in config as
+                          praxis://files/<name>. Exactly one source must be set.
+                        properties:
+                          configMapRef:
+                            description: configMapRef selects a same-namespace ConfigMap
+                              as the file source.
+                            properties:
+                              key:
+                                description: key selects a single data entry; omit
+                                  to project the whole source as a directory.
+                                type: string
+                              name:
+                                description: name is the source object name.
+                                minLength: 1
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          name:
+                            description: |-
+                              name is the local reference name, used in praxis://files/<name> URIs.
+                              Must be a DNS-1123 label; unique within its files list.
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          secretRef:
+                            description: secretRef selects a same-namespace Secret
+                              as the file source.
+                            properties:
+                              key:
+                                description: key selects a single data entry; omit
+                                  to project the whole source as a directory.
+                                type: string
+                              name:
+                                description: name is the source object name.
+                                minLength: 1
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          serviceAccountTokenRef:
+                            description: serviceAccountTokenRef selects a token projection
+                              declared by the consuming Proxy.
+                            properties:
+                              name:
+                                description: name is the projection declaration name.
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                type: string
+                            required:
+                            - name
+                            type: object
+                        required:
+                        - name
+                        type: object
+                        x-kubernetes-validations:
+                        - message: exactly one of secretRef, configMapRef or serviceAccountTokenRef
+                            must be set
+                          rule: '(has(self.secretRef) ? 1 : 0) + (has(self.configMapRef)
+                            ? 1 : 0) + (has(self.serviceAccountTokenRef) ? 1 : 0)
+                            == 1'
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                     http:
                       description: http configures HTTP-specific upstream options.
                       properties:
@@ -234,6 +308,34 @@ spec:
                     tls:
                       description: tls enables upstream TLS when set, even when empty.
                       properties:
+                        ca:
+                          description: |-
+                            ca is the PEM CA bundle that verifies upstream certificates, as a
+                            praxis://files/<name> reference to one of the cluster's files, which
+                            must set key.
+                          maxLength: 78
+                          pattern: ^praxis://files/[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        clientCertificate:
+                          description: |-
+                            clientCertificate is the certificate and key presented to the upstream
+                            for mutual TLS. Both reference cluster files that must set key.
+                          properties:
+                            certificate:
+                              description: certificate is the PEM certificate chain
+                                file.
+                              maxLength: 78
+                              pattern: ^praxis://files/[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                            key:
+                              description: key is the PEM private key file.
+                              maxLength: 78
+                              pattern: ^praxis://files/[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                          required:
+                          - certificate
+                          - key
+                          type: object
                         sni:
                           description: sni is the hostname sent in the TLS SNI extension.
                           maxLength: 253

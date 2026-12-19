@@ -1087,6 +1087,14 @@ func TestResolveReferences(t *testing.T) {
 			want: []string{`filter chain "main": file configmap "cm1" lacks key "overlay"`},
 		},
 		{
+			name:  "cluster file configmap not found names the cluster",
+			proxy: guardTestProxy(),
+			projections: []sourceProjection{
+				{Cluster: "summarizer", Kind: sourceKindConfigMap, Namespace: "default", Source: "trust", Keys: []string{"ca.crt"}, RequiredKeys: []string{"ca.crt"}},
+			},
+			want: []string{`cluster "summarizer": file configmap "trust" not found`},
+		},
+		{
 			name:  "file configmap key in binaryData resolves",
 			proxy: guardTestProxy(),
 			projections: []sourceProjection{

@@ -173,7 +173,13 @@ func TestFileSourceWatchesWithDefaultClient(t *testing.T) {
 			other.Spec.FilterChains[0].Filters[0].InlineFilter.Config =
 				inline.Spec.FilterChains[0].Filters[0].InlineFilter.Config.DeepCopy()
 			assertions.Expect(c.Create(ctx, other)).To(Succeed())
-			proxies := []*praxisv1alpha1.Proxy{inline, consumer}
+			clustered := validProxy("cluster-" + kind)
+			upstream := validCluster("upstream")
+			upstream.Files = []praxisv1alpha1.FileReference{ref}
+			upstream.TLS = &praxisv1alpha1.ClusterTLS{CA: new(praxisv1alpha1.ClusterFileURI("praxis://files/credential"))}
+			clustered.Spec.Clusters = []praxisv1alpha1.ProxyCluster{upstream}
+			assertions.Expect(c.Create(ctx, clustered)).To(Succeed())
+			proxies := []*praxisv1alpha1.Proxy{inline, consumer, clustered}
 			for _, p := range proxies {
 				waitCondition(p, metav1.ConditionFalse, "UnresolvedRefs")
 			}
@@ -244,6 +250,15 @@ func TestFileSourceWatchesWithDefaultClient(t *testing.T) {
 			for _, p := range proxies {
 				waitCondition(p, metav1.ConditionTrue, "ResolvedRefs")
 			}
+			assertions.Eventually(func(assertions Gomega) {
+				d := &appsv1.Deployment{}
+				assertions.Expect(c.Get(ctx, client.ObjectKeyFromObject(clustered), d)).To(Succeed())
+				mounts := make([]string, 0, len(d.Spec.Template.Spec.Containers[0].VolumeMounts))
+				for _, m := range d.Spec.Template.Spec.Containers[0].VolumeMounts {
+					mounts = append(mounts, m.MountPath)
+				}
+				assertions.Expect(mounts).To(ContainElement("/var/run/praxis/clusters/upstream/files/default/" + sourceName))
+			}, proxyReconcileTimeout).Should(Succeed())
 
 			// Capture the published deployment and show metadata edits cause direct reads
 			// while preserving the desired state and avoiding Deployment writes.
