@@ -1,0 +1,57 @@
+gateway:
+  conditions:
+  - type: Accepted
+    status: "True"
+    reason: Accepted
+    message: All listeners are valid
+    observedGeneration: 1
+  - type: Programmed
+    status: "False"
+    reason: Invalid
+    message: 'No listener can be served, so there is nothing to serve: each listener''s status says why'
+    observedGeneration: 1
+  listeners:
+  - name: http
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "False"
+      reason: InvalidListenerFilterRef
+      message: 'filters.requests[0]: Policy broken cannot be run: parse policy infra/broken document: yaml: line 1: did not find expected node content'
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: A request filter of the listener does not resolve, so it is not served
+      observedGeneration: 1
+httpRoutes:
+- namespace: infra
+  name: shop
+  parents:
+  - parentRef:
+      name: edge
+    controllerName: praxis.io/gateway-controller
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: 'Attached to listener http; listener http does not serve: see the Gateway''s status'
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1

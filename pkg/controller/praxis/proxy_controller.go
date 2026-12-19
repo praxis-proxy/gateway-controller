@@ -92,6 +92,11 @@ func (r *ProxyReconciler) recorder() *metricsRecorder {
 	return defaultMetrics
 }
 
+// publisher runs the publication steps on the reconciler's clients and scheme.
+func (r *ProxyReconciler) publisher() *WorkloadPublisher {
+	return &WorkloadPublisher{Client: r.Client, APIReader: r.APIReader, Scheme: r.Scheme}
+}
+
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=praxis.io,resources=proxies/finalizers,verbs=update
@@ -148,7 +153,12 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 
 	proxy.Status.ObservedGeneration = proxy.Generation
 
-	if validationErrs := validateProxySpec(&proxy.Spec); len(validationErrs) > 0 {
+	workload := proxyWorkload(&proxy)
+	publisher := r.publisher()
+	// rendering sees the Policies token discovery looked up, failed lookups included
+	publisher.renderFrom = reader
+
+	if validationErrs := workload.Validate(); len(validationErrs) > 0 {
 		setProxyValidationConditions(&proxy, joinValidationErrors(validationErrs))
 		if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
 			return ctrl.Result{}, "", err
@@ -163,23 +173,16 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 		ObservedGeneration: proxy.Generation,
 	})
 
-	// The pod network's primary family decides which wildcard the
-	// readiness path can bind and which spec listeners the probe can
-	// reach: an IPv6 wildcard needs IPv6 in the pod netns, which an
-	// IPv4-primary network cannot promise. An absent signal (no
-	// default/kubernetes Service) keeps the family-agnostic behavior.
-	primary, err := clusterPrimaryIPFamily(ctx, r.Client)
+	rendered, renderErr, err := publisher.Render(ctx, workload)
 	if err != nil {
-		return ctrl.Result{}, "", fmt.Errorf("read cluster primary IP family: %w", err)
+		return ctrl.Result{}, "", err
 	}
-
-	rendered, err := renderProxyConfig(ctx, reader, &proxy.Spec, proxy.Namespace, primary)
-	if err != nil {
+	if renderErr != nil {
 		// Render errors quote spec content (filter names, referenced
 		// documents), which validation does not length-bound, so the
 		// message is truncated to what the API server accepts in a
 		// condition before it reaches status.
-		message := truncateToRuneBoundary(err.Error(), maxConditionMessageLen)
+		message := truncateToRuneBoundary(renderErr.Error(), maxConditionMessageLen)
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeAccepted,
 			Status:             metav1.ConditionFalse,
@@ -201,13 +204,6 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 		return ctrl.Result{}, outcomeRenderError, nil
 	}
 
-	// Canonicalise the projection order once so reference resolution, the
-	// mount-layout key, and the rendered volumes all see a stable ordering.
-	// planProjections preserves declaration order, so without this a pure
-	// reordering of file declarations — identical mount layout — would
-	// reorder the pod template's volumes and roll the Deployment for nothing.
-	sortProjections(rendered.Projections)
-
 	// Reference resolution completes before anything is published.
 	// Rendering resolved the policy references — their documents are
 	// part of the rendered config — and the Secrets the Deployment
@@ -219,8 +215,8 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 	// Render-time unresolved references (a cross-namespace Policy declaring
 	// files, which needs an M2 copy) join the missing-object references the
 	// resolver finds, so both surface in one ResolvedRefs=false message.
-	blocking := append(r.resolveReferences(ctx, &proxy, rendered.Projections), rendered.UnresolvedRefs...)
-	setProxyReferenceCondition(&proxy, blocking, rendered.MissingTokenProjections)
+	blocking := publisher.ResolveReferences(ctx, workload, rendered)
+	setProxyReferenceCondition(&proxy, blocking, rendered.config.MissingTokenProjections)
 	if len(blocking) > 0 {
 		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
 			return ctrl.Result{}, "", patchErr
@@ -232,10 +228,10 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 	// The policy documents collected while rendering are carried through
 	// the controller for the publication work that owns them (#19, #20).
 	logger.V(1).Info("rendered praxis configuration",
-		"policyDocuments", len(rendered.PolicyDocuments))
-	configData := rendered.Config
+		"policyDocuments", len(rendered.config.PolicyDocuments))
+	configData := rendered.config.Config
 
-	revision, err := desiredRevision(&proxy.Spec, configData, rendered.TokenProjections)
+	revision, err := desiredRevision(&proxy.Spec, configData, rendered.config.TokenProjections)
 	if err != nil {
 		return ctrl.Result{}, "", err
 	}
@@ -243,7 +239,7 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 
 	// Reject oversized output before publishing either member of the ConfigMap
 	// pair, preserving the running configuration and its PublishedRevision.
-	if err := validateConfigMapSizes(configData, rendered.PolicyDocuments); err != nil {
+	if err := validateConfigMapSizes(configData, rendered.config.PolicyDocuments); err != nil {
 		outcome, patchErr := r.reportConfigMapSizeFailure(ctx, &proxy, patch, err.Error())
 		if patchErr == nil {
 			observation.blockedCondition = praxisv1alpha1.ConditionTypeProgrammed
@@ -257,11 +253,11 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 	// Service exists. Reject the change before the ConfigMap and
 	// Deployment are updated, and report it in status rather than
 	// failing after they are already published.
-	var existingSvc corev1.Service
-	if err := r.Get(ctx, client.ObjectKeyFromObject(&proxy), &existingSvc); err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, "", fmt.Errorf("get service: %w", err)
+	conflict, err := publisher.ServiceFamilyConflict(ctx, workload)
+	if err != nil {
+		return ctrl.Result{}, "", err
 	}
-	if conflict := retainedFamilyConflict(&proxy, &existingSvc); conflict != nil {
+	if conflict != nil {
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeProgrammed,
 			Status:             metav1.ConditionFalse,
@@ -276,81 +272,31 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 		return ctrl.Result{}, outcomeServiceFamilyConflict, nil
 	}
 
-	// The config ConfigMap name is keyed on the pod's mount layout, not just
-	// the config content: an edit that keeps the same mounts hot-reloads through
-	// the existing ConfigMap, but one that changes which paths a pod must mount
-	// can only take effect in a fresh pod, so it must publish under a new name
-	// and roll the Deployment rather than mutate the ConfigMap pods have already
-	// mounted. The layout covers file projections and the generated policy
-	// document names: changing a config_path must publish a fresh pair so it
-	// cannot race independent ConfigMap volume updates in running pods.
-	layoutKey, err := publicationLayoutKey(rendered, &proxy.Spec)
+	published, err := publisher.Publish(ctx, workload, rendered)
 	if err != nil {
-		return ctrl.Result{}, "", err
-	}
-	cmName := configMapName(&proxy, layoutKey)
-
-	// Earlier writes may have succeeded. Report the failed stage without
-	// exposing API error details or advancing the last published revision.
-	publicationFailed := func(stage publicationStage, reason string, cause error) error {
+		failed, ok := errors.AsType[*publishError](err)
+		if !ok {
+			return ctrl.Result{}, "", err
+		}
+		if failed.stage == stageDeployment {
+			observation.projectionFailure = praxisv1alpha1.TokenProjectionsReasonApplyFailed
+		}
+		// Earlier writes may have succeeded. Report the failed stage without
+		// exposing API error details or advancing the last published revision.
 		publication = publicationWriteFailed
-		r.recorder().recordPublicationFailure(stage)
+		r.recorder().recordPublicationFailure(failed.stage)
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeProgrammed,
 			Status:             metav1.ConditionFalse,
-			Reason:             reason,
-			Message:            fmt.Sprintf("Publication failed at stage %s. The controller will retry.", stage),
+			Reason:             publicationFailureReasons[failed.stage],
+			Message:            publicationFailureMessage(failed.stage),
 			ObservedGeneration: proxy.Generation,
 		})
-		if err := r.Status().Patch(ctx, &proxy, patch); err != nil {
-			return errors.Join(cause, fmt.Errorf("patch publication failure: %w", err))
+		if patchErr := r.Status().Patch(ctx, &proxy, patch); patchErr != nil {
+			return ctrl.Result{}, "", errors.Join(err, fmt.Errorf("patch publication failure: %w", patchErr))
 		}
 		observation.blockedCondition = praxisv1alpha1.ConditionTypeProgrammed
-		return cause
-	}
-
-	if err := r.reconcileConfigMap(ctx, &proxy, configData, cmName); err != nil {
-		return ctrl.Result{}, "", publicationFailed(stageConfigMap, reasonConfigMapPublicationFailed, fmt.Errorf("reconcile configmap: %w", err))
-	}
-
-	// Publish the policy documents the Deployment mounts before it is
-	// reconciled, so the ConfigMap exists when the pod template references it.
-	// The policy-documents ConfigMap is keyed on the same mount layout as the
-	// config ConfigMap, so a changed document filename or file projection rolls
-	// onto a fresh pair. When a Proxy references no policy
-	// documents nothing is published: any prior <proxy>-policies-<hash>
-	// revision is reclaimed after rollout by pruneOrphanConfigMaps, never
-	// deleted eagerly here (an eager delete would also risk removing a
-	// like-named user-owned ConfigMap the controller does not own).
-	policyDocsCMName := ""
-	if len(rendered.PolicyDocuments) > 0 {
-		policiesName := policiesConfigMapName(&proxy, layoutKey)
-		if err := r.reconcilePolicyDocuments(ctx, &proxy, policiesName, rendered.PolicyDocuments); err != nil {
-			return ctrl.Result{}, "", publicationFailed(stagePolicyDocuments, reasonPolicyDocumentsPublicationFailed, fmt.Errorf("reconcile policy documents: %w", err))
-		}
-		policyDocsCMName = policiesName
-	}
-
-	startupRevision, err := startupRevisionWithTokens(&proxy.Spec, rendered.TokenProjections)
-	if err != nil {
 		return ctrl.Result{}, "", err
-	}
-	if err := r.reconcileDeployment(ctx, &proxy, startupRevision, cmName, rendered.Projections, policyDocsCMName, primary, rendered.TokenProjections); err != nil {
-		observation.projectionFailure = praxisv1alpha1.TokenProjectionsReasonApplyFailed
-		return ctrl.Result{}, "", publicationFailed(stageDeployment, reasonDeploymentPublicationFailed, fmt.Errorf("reconcile deployment: %w", err))
-	}
-
-	// A mount-layout change publishes a new ConfigMap name without
-	// removing the one the previous generation of pods mounted; prune it
-	// once it is safe to, i.e. once the Deployment rollout that moved
-	// pods onto the new name has fully converged.
-	pendingPrune, err := r.pruneOrphanConfigMaps(ctx, &proxy, cmName, policyDocsCMName)
-	if err != nil {
-		return ctrl.Result{}, "", fmt.Errorf("prune orphan configmaps: %w", err)
-	}
-
-	if err := r.reconcileService(ctx, &proxy); err != nil {
-		return ctrl.Result{}, "", publicationFailed(stageService, reasonServicePublicationFailed, fmt.Errorf("reconcile service: %w", err))
 	}
 	observation.published = true
 	publication = publicationSucceeded
@@ -363,12 +309,32 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 	// ProgrammedBy bookkeeping follows the proxy's own status: the
 	// publication it records is already persisted, so a failure here
 	// only delays the policy status update until the retry.
-	if err := r.reconcilePolicyProgrammedBy(ctx, &proxy, rendered.RenderedPolicies); err != nil {
+	if err := r.reconcilePolicyProgrammedBy(ctx, &proxy, rendered.config.RenderedPolicies); err != nil {
 		return ctrl.Result{}, "", fmt.Errorf("reconcile policy programmedBy: %w", err)
 	}
 
-	result, outcome := publicationResult(rendered.MissingTokenProjections.Total > 0, pendingPrune)
+	result, outcome := publicationResult(rendered.config.MissingTokenProjections.Total > 0, published.PrunePending)
 	return result, outcome, nil
+}
+
+// reasonServiceAccountPublicationFailed reports the one child a Proxy does not
+// have: the ServiceAccount of a workload that asks for its own.
+const reasonServiceAccountPublicationFailed = "ServiceAccountPublicationFailed"
+
+// publicationFailureMessage names the stage a child write failed at and leaves
+// out what the API server said of it.
+func publicationFailureMessage(stage publicationStage) string {
+	return fmt.Sprintf("Publication failed at stage %s. The controller will retry.", stage)
+}
+
+// publicationFailureReasons maps the stage a child write failed at to the
+// Programmed reason it is reported under.
+var publicationFailureReasons = map[publicationStage]string{
+	stageConfigMap:       reasonConfigMapPublicationFailed,
+	stagePolicyDocuments: reasonPolicyDocumentsPublicationFailed,
+	stageServiceAccount:  reasonServiceAccountPublicationFailed,
+	stageDeployment:      reasonDeploymentPublicationFailed,
+	stageService:         reasonServicePublicationFailed,
 }
 
 func priorPublicationFailure(proxy *praxisv1alpha1.Proxy) publicationOutcome {
@@ -591,20 +557,16 @@ func setProxyReferenceCondition(proxy *praxisv1alpha1.Proxy, blocking []string, 
 }
 
 // resolveReferences reports the spec references that do not resolve
-// against the cluster: the TLS certificate Secret each listener mounts
+// against the cluster: the TLS certificate Secrets each listener mounts
 // and the Secret keys projected as environment variables. Policy
 // references are resolved while rendering the configuration, because
 // their documents are part of the rendered config. An empty return
 // means every reference resolves — trivially so for inline-only
 // proxies, which reference nothing.
-func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1alpha1.Proxy, projections []sourceProjection) []string {
+func (r *WorkloadPublisher) resolveReferences(ctx context.Context, proxy *Workload, projections []sourceProjection) []string {
 	var unresolved []string
-	for i := range proxy.Spec.Listeners {
-		listener := &proxy.Spec.Listeners[i]
-		if listener.TLS == nil {
-			continue
-		}
-		name := listener.TLS.CertificateRef.Name
+	for _, mounted := range proxy.certificateSecrets() {
+		listener, name := mounted.listener, mounted.secret
 		secret := &corev1.Secret{}
 		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: name}, secret)
 		switch {
@@ -685,8 +647,10 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 	// SA watch is metadata-only, so reads go
 	// through APIReader rather than the manager cache. A missing account
 	// blocks publication but does not delete the account; creation of the
-	// account cannot trigger a reconcile without the metadata watch.
-	if proxy.Spec.ServiceAccountName != "" {
+	// account cannot trigger a reconcile without the metadata watch. An
+	// account the workload publishes is written by Publish, so it is
+	// not looked for here.
+	if proxy.Spec.ServiceAccountName != "" && !proxy.PublishServiceAccount {
 		sa := &corev1.ServiceAccount{}
 		err := r.APIReader.Get(ctx, client.ObjectKey{
 			Namespace: proxy.Namespace,
@@ -729,22 +693,22 @@ func publicationLayoutKey(rendered *renderedConfig, spec *praxisv1alpha1.ProxySp
 // layoutKey is the key publicationLayoutKey derives from the proxy's
 // mounts, identity, metrics bind and collector endpoint.
 // A layout change selects a fresh ConfigMap for the new Deployment template.
-func configMapName(proxy *praxisv1alpha1.Proxy, layoutKey string) string {
+func configMapName(proxy *Workload, layoutKey string) string {
 	return proxy.Name + "-config-" + layoutKey
 }
 
 // ensureControlledBy guards a reconciliation callback against adopting or
-// overwriting objects this Proxy does not control. Objects that have not
+// overwriting objects the owner does not control. Objects that have not
 // been persisted yet (the create path of controllerutil.CreateOrUpdate,
 // where the object was never fetched) always pass. An existing object with
 // no controller owner, or one controlled by a different controller, yields
 // a conflict error and is never written.
-func ensureControlledBy(obj client.Object, proxy *praxisv1alpha1.Proxy, resource schema.GroupResource) error {
+func ensureControlledBy(obj client.Object, proxy *Workload, resource schema.GroupResource) error {
 	created := obj.GetCreationTimestamp()
 	if created.IsZero() {
 		return nil
 	}
-	if metav1.IsControlledBy(obj, proxy) {
+	if metav1.IsControlledBy(obj, proxy.Owner) {
 		return nil
 	}
 	ownerDesc := "none"
@@ -759,7 +723,7 @@ func ensureControlledBy(obj client.Object, proxy *praxisv1alpha1.Proxy, resource
 // reconcileConfigMap publishes the live configuration at a stable name. Pods
 // mount the directory so Kubernetes' atomic projection updates reach Praxis's
 // config watcher without replacing the pod template.
-func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *praxisv1alpha1.Proxy, configData, cmName string) error {
+func (r *WorkloadPublisher) reconcileConfigMap(ctx context.Context, proxy *Workload, configData, cmName string) error {
 	desired := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      cmName,
@@ -770,9 +734,10 @@ func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *praxisv
 		if err := ensureControlledBy(desired, proxy, schema.GroupResource{Group: "", Resource: "configmaps"}); err != nil {
 			return err
 		}
-		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
+		if err := controllerutil.SetControllerReference(proxy.Owner, desired, r.Scheme); err != nil {
 			return err
 		}
+		proxy.setExtraMetadata(desired)
 		setManagedByLabel(desired)
 		desired.Data = map[string]string{configFileName: configData}
 		return nil
@@ -787,7 +752,7 @@ func (r *ProxyReconciler) reconcileConfigMap(ctx context.Context, proxy *praxisv
 // Old pods keep reading the matching config and documents while their volumes
 // update independently. A document-content edit leaves the key unchanged,
 // so it updates in place and hot-reloads.
-func policiesConfigMapName(proxy *praxisv1alpha1.Proxy, layoutKey string) string {
+func policiesConfigMapName(proxy *Workload, layoutKey string) string {
 	return proxy.Name + "-policies-" + layoutKey
 }
 
@@ -801,7 +766,7 @@ func policiesConfigMapName(proxy *praxisv1alpha1.Proxy, layoutKey string) string
 // When no documents are given this is a no-op: callers skip it for a Proxy with
 // no policy references, and any prior controller-owned revision is reclaimed
 // after rollout by pruneOrphanConfigMaps rather than deleted here.
-func (r *ProxyReconciler) reconcilePolicyDocuments(ctx context.Context, proxy *praxisv1alpha1.Proxy, name string, documents map[string]string) error {
+func (r *WorkloadPublisher) reconcilePolicyDocuments(ctx context.Context, proxy *Workload, name string, documents map[string]string) error {
 	if len(documents) == 0 {
 		// Nothing to publish. A prior controller-owned revision is layout-keyed
 		// (<proxy>-policies-<hash>) and reclaimed after rollout by
@@ -825,9 +790,10 @@ func (r *ProxyReconciler) reconcilePolicyDocuments(ctx context.Context, proxy *p
 		if err := ensureControlledBy(desired, proxy, schema.GroupResource{Group: "", Resource: "configmaps"}); err != nil {
 			return err
 		}
-		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
+		if err := controllerutil.SetControllerReference(proxy.Owner, desired, r.Scheme); err != nil {
 			return err
 		}
+		proxy.setExtraMetadata(desired)
 		setManagedByLabel(desired)
 		desired.Data = data
 		return nil
@@ -838,7 +804,11 @@ func (r *ProxyReconciler) reconcilePolicyDocuments(ctx context.Context, proxy *p
 // startupRevisionAnnotation changes only for settings that Praxis cannot reload.
 const startupRevisionAnnotation = "praxis.io/startup-revision"
 
-func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily, tokens []serviceAccountTokenPlan) error {
+// restartedAtAnnotation is what kubectl rollout restart stamps on a pod
+// template to roll its pods.
+const restartedAtAnnotation = "kubectl.kubernetes.io/restartedAt"
+
+func (r *WorkloadPublisher) reconcileDeployment(ctx context.Context, proxy *Workload, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily, tokens []serviceAccountTokenPlan) error {
 	desired := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      proxy.Name,
@@ -849,19 +819,31 @@ func (r *ProxyReconciler) reconcileDeployment(ctx context.Context, proxy *praxis
 		if err := ensureControlledBy(desired, proxy, schema.GroupResource{Group: "apps", Resource: "deployments"}); err != nil {
 			return err
 		}
-		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
+		if err := controllerutil.SetControllerReference(proxy.Owner, desired, r.Scheme); err != nil {
 			return err
 		}
+		proxy.setExtraMetadata(desired)
 		setManagedByLabel(desired)
 		replicas := int32(1)
 		if proxy.Spec.Replicas != nil {
 			replicas = *proxy.Spec.Replicas
 		}
-		desired.Spec.Replicas = &replicas
-		desired.Spec.Selector = &metav1.LabelSelector{
-			MatchLabels: proxyLabels(proxy),
+		// with LeaveReplicas only a Deployment without a count, one being
+		// created, takes the spec's: a stored count is its scaler's
+		if !proxy.LeaveReplicas || desired.Spec.Replicas == nil {
+			desired.Spec.Replicas = &replicas
 		}
+		desired.Spec.Selector = &metav1.LabelSelector{
+			MatchLabels: proxy.podLabels(),
+		}
+		// a rollout restart's stamp survives the rewrite only where the
+		// workload keeps it; dropped, the rewrite undoes the restart, which
+		// can leave the original pods running
+		restartedAt, restarted := desired.Spec.Template.Annotations[restartedAtAnnotation]
 		desired.Spec.Template = buildPodTemplate(proxy, revision, cmName, projections, policyDocsCMName, primary, tokens)
+		if restarted && proxy.KeepRolloutRestart {
+			desired.Spec.Template.Annotations[restartedAtAnnotation] = restartedAt
+		}
 		return nil
 	})
 	return err
@@ -901,7 +883,7 @@ func deploymentRolledOut(dep *appsv1.Deployment) bool {
 // can schedule a follow-up check; full garbage collection — reclaiming
 // every orphan regardless of age, and across proxy renames — is
 // deferred to a later milestone.
-func (r *ProxyReconciler) pruneOrphanConfigMaps(ctx context.Context, proxy *praxisv1alpha1.Proxy, keepNames ...string) (bool, error) {
+func (r *WorkloadPublisher) pruneOrphanConfigMaps(ctx context.Context, proxy *Workload, keepNames ...string) (bool, error) {
 	// The ownership watch already maintains this metadata informer. A typed
 	// list would create a second informer retaining complete ConfigMap data.
 	configMaps := metav1.PartialObjectMetadataList{}
@@ -940,7 +922,7 @@ func (r *ProxyReconciler) pruneOrphanConfigMaps(ctx context.Context, proxy *prax
 		if !belongsToBase(cm.Name) {
 			continue
 		}
-		if !metav1.IsControlledBy(&cm, proxy) {
+		if !metav1.IsControlledBy(&cm, proxy.Owner) {
 			continue
 		}
 		cm.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMap"))
@@ -951,7 +933,7 @@ func (r *ProxyReconciler) pruneOrphanConfigMaps(ctx context.Context, proxy *prax
 	}
 
 	var deploy appsv1.Deployment
-	if err := r.Get(ctx, client.ObjectKeyFromObject(proxy), &deploy); err != nil {
+	if err := r.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: proxy.Name}, &deploy); err != nil {
 		if apierrors.IsNotFound(err) {
 			// Nothing has been rolled out yet; nothing can be pruned yet
 			// either.
@@ -986,6 +968,17 @@ func proxyLabels(proxy *praxisv1alpha1.Proxy) map[string]string {
 	}
 }
 
+// proxyWorkload describes the workload a Proxy owns.
+func proxyWorkload(proxy *praxisv1alpha1.Proxy) *Workload {
+	return &Workload{
+		Owner:     proxy,
+		Name:      proxy.Name,
+		Namespace: proxy.Namespace,
+		Labels:    proxyLabels(proxy),
+		Spec:      &proxy.Spec,
+	}
+}
+
 // setManagedByLabel converges a child object onto the managed-by
 // label the scoped child caches select on. It merges rather than
 // replaces, so labels other actors placed on an owned child survive;
@@ -1010,9 +1003,9 @@ func setManagedByLabel(obj metav1.Object) {
 // stored object on every reconcile and churn Deployment updates;
 // TestReconcileProxy_UnchangedReconcileSkipsDeploymentUpdate simulates
 // the server's defaulting and fails if an unchanged reconcile writes.
-func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily, tokens []serviceAccountTokenPlan) corev1.PodTemplateSpec {
+func buildPodTemplate(proxy *Workload, revision, cmName string, projections []sourceProjection, policyDocsCMName string, primary corev1.IPFamily, tokens []serviceAccountTokenPlan) corev1.PodTemplateSpec {
 	volumes, mounts := buildVolumes(proxy, cmName, projections, policyDocsCMName, tokens)
-	gracePeriod := defaultTerminationGracePeriod
+	lifecycle, gracePeriod := proxy.stopping()
 	container := corev1.Container{
 		Name:                     containerName,
 		Image:                    proxy.Spec.Image,
@@ -1022,16 +1015,17 @@ func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, proj
 		VolumeMounts:             mounts,
 		Env:                      buildEnvVars(proxy),
 		ReadinessProbe:           buildReadinessProbe(proxy, primary),
+		Lifecycle:                lifecycle,
 		ImagePullPolicy:          corev1.PullIfNotPresent,
 		TerminationMessagePath:   corev1.TerminationMessagePathDefault,
 		TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 	}
 	return corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
-			Labels: proxyLabels(proxy),
-			Annotations: map[string]string{
+			Labels: withExtras(proxy.ExtraLabels, proxy.podLabels()),
+			Annotations: withExtras(proxy.ExtraAnnotations, map[string]string{
 				startupRevisionAnnotation: revision,
-			},
+			}),
 		},
 		Spec: corev1.PodSpec{
 			ServiceAccountName: proxy.Spec.ServiceAccountName,
@@ -1052,7 +1046,7 @@ func buildPodTemplate(proxy *praxisv1alpha1.Proxy, revision, cmName string, proj
 	}
 }
 
-func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sourceProjection, policyDocsCMName string, tokens []serviceAccountTokenPlan) ([]corev1.Volume, []corev1.VolumeMount) {
+func buildVolumes(proxy *Workload, cmName string, projections []sourceProjection, policyDocsCMName string, tokens []serviceAccountTokenPlan) ([]corev1.Volume, []corev1.VolumeMount) {
 	// The API server defaults an unset ConfigMap or Secret volume
 	// defaultMode to 0644 on the stored template; emit it explicitly so
 	// an unchanged reconcile does not clear it and send a Deployment
@@ -1074,24 +1068,24 @@ func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sour
 	}}
 
 	for _, listener := range proxy.Spec.Listeners {
-		if listener.TLS == nil {
-			continue
-		}
-		volName := "tls-" + listener.Name
-		volumes = append(volumes, corev1.Volume{
-			Name: volName,
-			VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{
-					SecretName:  listener.TLS.CertificateRef.Name,
-					DefaultMode: defaultMode,
+		certificates := proxy.listenerCertificates(&listener)
+		for i, certificate := range certificates {
+			volName, mountPath := certificateMount(listener.Name, i, len(certificates))
+			volumes = append(volumes, corev1.Volume{
+				Name: volName,
+				VolumeSource: corev1.VolumeSource{
+					Secret: &corev1.SecretVolumeSource{
+						SecretName:  certificate.SecretName,
+						DefaultMode: defaultMode,
+					},
 				},
-			},
-		})
-		mounts = append(mounts, corev1.VolumeMount{
-			Name:      volName,
-			MountPath: fmt.Sprintf("%s/%s", tlsMountPrefix, listener.Name),
-			ReadOnly:  true,
-		})
+			})
+			mounts = append(mounts, corev1.VolumeMount{
+				Name:      volName,
+				MountPath: mountPath,
+				ReadOnly:  true,
+			})
+		}
 	}
 
 	// One read-only volume per file projection, mounted at the source's
@@ -1186,12 +1180,12 @@ func projectionVolumeName(proj sourceProjection) string {
 // cases, so the wiring survives port renumbering; a replacement pod
 // therefore stays unready during startup until Praxis has bound the
 // listener and can accept traffic.
-func buildReadinessProbe(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) *corev1.Probe {
+func buildReadinessProbe(proxy *Workload, primary corev1.IPFamily) *corev1.Probe {
 	if len(proxy.Spec.Listeners) == 0 {
 		return nil
 	}
-	portName := listenerPortName(&proxy.Spec, readinessListenerBase)
-	if reachable := podIPListener(&proxy.Spec, primary); reachable != nil {
+	portName := listenerPortName(proxy.Spec, readinessListenerBase)
+	if reachable := podIPListener(proxy.Spec, primary); reachable != nil {
 		portName = reachable.Name
 	}
 	const (
@@ -1215,7 +1209,7 @@ func buildReadinessProbe(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) *
 	}
 }
 
-func buildContainerPorts(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) []corev1.ContainerPort {
+func buildContainerPorts(proxy *Workload, primary corev1.IPFamily) []corev1.ContainerPort {
 	ports := make([]corev1.ContainerPort, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
 		ports = append(ports, corev1.ContainerPort{
@@ -1231,7 +1225,7 @@ func buildContainerPorts(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) [
 	if proxy.Spec.Admin != nil && proxy.Spec.Admin.MetricsAddress != "" {
 		if parsed, err := parseAdminAddress(proxy.Spec.Admin.MetricsAddress); err == nil && podIPWildcard(parsed.Addr().AsSlice(), primary) {
 			ports = append(ports, corev1.ContainerPort{
-				Name:          listenerPortName(&proxy.Spec, metricsPortBase),
+				Name:          listenerPortName(proxy.Spec, metricsPortBase),
 				ContainerPort: int32(parsed.Port()),
 				Protocol:      corev1.ProtocolTCP,
 			})
@@ -1239,18 +1233,19 @@ func buildContainerPorts(proxy *praxisv1alpha1.Proxy, primary corev1.IPFamily) [
 	}
 	// The readiness probe targets the controller-rendered readiness
 	// listener when no spec listener is reachable through the pod IP;
-	// declare its port so the probe's named reference resolves.
-	if podIPListener(&proxy.Spec, primary) == nil {
+	// declare its port, whenever it is rendered, so the probe's named
+	// reference resolves.
+	if proxy.rendersReadinessListener(primary) {
 		ports = append(ports, corev1.ContainerPort{
-			Name:          listenerPortName(&proxy.Spec, readinessListenerBase),
-			ContainerPort: readinessPort(&proxy.Spec),
+			Name:          listenerPortName(proxy.Spec, readinessListenerBase),
+			ContainerPort: readinessPort(proxy.Spec),
 			Protocol:      corev1.ProtocolTCP,
 		})
 	}
 	return ports
 }
 
-func buildEnvVars(proxy *praxisv1alpha1.Proxy) []corev1.EnvVar {
+func buildEnvVars(proxy *Workload) []corev1.EnvVar {
 	if len(proxy.Spec.SecretEnv) == 0 {
 		return nil
 	}
@@ -1269,7 +1264,7 @@ func buildEnvVars(proxy *praxisv1alpha1.Proxy) []corev1.EnvVar {
 	return envVars
 }
 
-func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *praxisv1alpha1.Proxy) error {
+func (r *WorkloadPublisher) reconcileService(ctx context.Context, proxy *Workload) error {
 	desired := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      proxy.Name,
@@ -1280,11 +1275,12 @@ func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *praxisv1a
 		if err := ensureControlledBy(desired, proxy, schema.GroupResource{Group: "", Resource: "services"}); err != nil {
 			return err
 		}
-		if err := controllerutil.SetControllerReference(proxy, desired, r.Scheme); err != nil {
+		if err := controllerutil.SetControllerReference(proxy.Owner, desired, r.Scheme); err != nil {
 			return err
 		}
+		proxy.setExtraMetadata(desired)
 		setManagedByLabel(desired)
-		desired.Spec.Selector = proxyLabels(proxy)
+		desired.Spec.Selector = proxy.podLabels()
 		desired.Spec.Type = serviceType(proxy)
 		// On update, CreateOrUpdate has already fetched the stored
 		// Service into desired, so its ports still carry the node
@@ -1341,7 +1337,7 @@ func (r *ProxyReconciler) reconcileService(ctx context.Context, proxy *praxisv1a
 // explicitly; single-family clusters reject it rather than publish a
 // Service half the listeners cannot accept. A proxy without listeners
 // keeps the explicit IPv4 default the controller has always published.
-func serviceIPFamilies(proxy *praxisv1alpha1.Proxy) ([]corev1.IPFamily, corev1.IPFamilyPolicy) {
+func serviceIPFamilies(proxy *Workload) ([]corev1.IPFamily, corev1.IPFamilyPolicy) {
 	if len(proxy.Spec.Listeners) == 0 {
 		return []corev1.IPFamily{corev1.IPv4Protocol}, corev1.IPFamilyPolicySingleStack
 	}
@@ -1375,9 +1371,9 @@ func serviceIPFamilies(proxy *praxisv1alpha1.Proxy) ([]corev1.IPFamily, corev1.I
 // before publishing configuration or workloads. A spec that leaves the
 // families for the cluster to choose accepts any allocation, and a
 // Service with no allocated families constrains nothing. Existing Services
-// not controlled by the Proxy are left to reconcileService's ownership guard.
-func retainedFamilyConflict(proxy *praxisv1alpha1.Proxy, svc *corev1.Service) error {
-	if !svc.CreationTimestamp.IsZero() && !metav1.IsControlledBy(svc, proxy) {
+// not controlled by the owner are left to reconcileService's ownership guard.
+func retainedFamilyConflict(proxy *Workload, svc *corev1.Service) error {
+	if !svc.CreationTimestamp.IsZero() && !metav1.IsControlledBy(svc, proxy.Owner) {
 		return nil
 	}
 	if len(svc.Spec.IPFamilies) == 0 {
@@ -1458,19 +1454,19 @@ func listenerBindFamilies(bind *string) (v4, v6 bool) {
 	}
 }
 
-func serviceType(proxy *praxisv1alpha1.Proxy) corev1.ServiceType {
+func serviceType(proxy *Workload) corev1.ServiceType {
 	if proxy.Spec.Service != nil && proxy.Spec.Service.Type != nil {
 		return corev1.ServiceType(*proxy.Spec.Service.Type)
 	}
 	return corev1.ServiceTypeClusterIP
 }
 
-func buildServicePorts(proxy *praxisv1alpha1.Proxy) []corev1.ServicePort {
+func buildServicePorts(proxy *Workload) []corev1.ServicePort {
 	ports := make([]corev1.ServicePort, 0, len(proxy.Spec.Listeners))
 	for _, listener := range proxy.Spec.Listeners {
 		ports = append(ports, corev1.ServicePort{
 			Name:       listener.Name,
-			Port:       listener.Port,
+			Port:       proxy.servicePort(&listener),
 			TargetPort: intstr.FromString(listener.Name),
 			Protocol:   corev1.ProtocolTCP,
 		})
@@ -1632,10 +1628,8 @@ func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deploy
 		deploy.Status.UnavailableReplicas == 0 &&
 		hasDesiredTokenProjections(deploy, &proxy.Spec)
 	rolloutFailure := ""
-	if deploy.Status.ObservedGeneration >= deploy.Generation && slices.ContainsFunc(deploy.Status.Conditions, func(condition appsv1.DeploymentCondition) bool {
-		return condition.Type == appsv1.DeploymentProgressing && condition.Status == corev1.ConditionFalse && condition.Reason == "ProgressDeadlineExceeded"
-	}) {
-		rolloutFailure = ". Deployment progress deadline exceeded"
+	if rolloutStalled(deploy) {
+		rolloutFailure = ". " + progressDeadlineExceeded
 	}
 
 	switch {

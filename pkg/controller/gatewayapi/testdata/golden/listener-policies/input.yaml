@@ -1,0 +1,133 @@
+# every request to the listener passes two policies, in the order the
+# listener names them, before it is routed: one that lets only GET through,
+# and one that reads its api keys from a secret beside it. the listener's
+# filters are a field of gateway api v1.7.0
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: infra
+  uid: edge-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  gatewayClassName: praxis
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+    filters:
+      requests:
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: read-only
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: api-keys
+---
+apiVersion: praxis.io/v1alpha1
+kind: Policy
+metadata:
+  name: read-only
+  namespace: infra
+spec:
+  document: |
+    engine_settings:
+      dispatch: policy
+    global:
+      authorization:
+        pre_invocation:
+        - cel: { expr: "http.method == 'GET'" }
+      pdp:
+      - kind: cel
+  filter:
+    initTimeoutSeconds: 10
+---
+apiVersion: praxis.io/v1alpha1
+kind: Policy
+metadata:
+  name: api-keys
+  namespace: infra
+spec:
+  document: |
+    engine_settings:
+      dispatch: policy
+    plugins:
+    - name: api-keys
+      kind: identity/api-key
+      hooks: [identity.resolve]
+      on_error: fail
+      config:
+        credential:
+          kind: header
+          name: Authorization
+        prefix: "Bearer sk-test-"
+        provider:
+          kind: file
+          path: praxis://files/keys
+          index: sha256
+        record_map:
+          subject:
+            id: user
+    global:
+      authentication:
+      - api-keys
+      authorization:
+        pre_invocation:
+        - "require(authenticated)"
+  files:
+  - name: keys
+    secretRef:
+      name: api-keys
+      key: keys.yaml
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-keys
+  namespace: infra
+data:
+  keys.yaml: a2V5czoKLSBoYXNoOiAic2hhMjU2OjRkNjkyNzg2YjAyMmE1ZDVhNDgzODFkY2FmMWU1ZTM0NjM2NmZlYjU1NzlhMWQ2OTlkZTI5OTFkMTUzYjA1ZjkiCiAgdXNlcjogYWxpY2UK
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: infra
+  uid: shop-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:01:00Z"
+spec:
+  parentRefs:
+  - name: edge
+  rules:
+  - backendRefs:
+    - name: shop
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: shop-7xk2p
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: shop
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.1.11

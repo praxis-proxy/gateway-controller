@@ -58,6 +58,7 @@ type publicationStage string
 const (
 	stageConfigMap       publicationStage = "configmap"
 	stagePolicyDocuments publicationStage = "policydocuments"
+	stageServiceAccount  publicationStage = "serviceaccount"
 	stageDeployment      publicationStage = "deployment"
 	stageService         publicationStage = "service"
 )

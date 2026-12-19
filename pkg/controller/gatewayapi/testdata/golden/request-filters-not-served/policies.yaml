@@ -1,0 +1,10 @@
+# infra_read-only.yaml
+engine_settings:
+  dispatch: policy
+global:
+  authorization:
+    pre_invocation:
+    - cel: { expr: "http.method == 'GET'" }
+  pdp:
+  - kind: cel
+---

@@ -42,7 +42,7 @@ func TestRenderProxyConfig_Minimal(t *testing.T) {
 		Image:     "ghcr.io/praxis-proxy/praxis:latest",
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestRenderProxyConfig_AdminAndInsecure(t *testing.T) {
 		},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -115,7 +115,7 @@ func renderObservability(t *testing.T, spec praxisv1alpha1.ProxySpec) (map[strin
 	t.Helper()
 	spec.Image = "ghcr.io/praxis-proxy/praxis:latest"
 	spec.Listeners = []praxisv1alpha1.Listener{{Name: "http", Port: 8080}}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: &spec}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestRenderProxyConfig_IPv6BindAddress(t *testing.T) {
 			FilterChains: []string{},
 		}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -488,7 +488,7 @@ func TestRenderProxyConfig_ListenerTLS(t *testing.T) {
 			TLS:         &praxisv1alpha1.ListenerTLS{CertificateRef: praxisv1alpha1.LocalReference{Name: "gw-tls"}},
 		}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -583,7 +583,7 @@ func TestRenderProxyConfig_ReservedConfigKeys(t *testing.T) {
 		t.Run("rejects inline config setting "+key, func(t *testing.T) {
 			t.Parallel()
 			config := fmt.Sprintf(`{%q:"evil"}`, key)
-			_, err := renderProxyConfig(t.Context(), newRenderReader(t), inlineSpec(config), "default", "")
+			_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: inlineSpec(config)}, "")
 			if err == nil {
 				t.Fatalf("inline config setting %q must be rejected", key)
 			}
@@ -598,8 +598,7 @@ func TestRenderProxyConfig_ReservedConfigKeys(t *testing.T) {
 
 	t.Run("names every offending key", func(t *testing.T) {
 		t.Parallel()
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t),
-			inlineSpec(`{"name":"evil","filter":"evil"}`), "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: inlineSpec(`{"name":"evil","filter":"evil"}`)}, "")
 		if err == nil {
 			t.Fatal("inline config setting reserved keys must be rejected")
 		}
@@ -612,8 +611,7 @@ func TestRenderProxyConfig_ReservedConfigKeys(t *testing.T) {
 
 	t.Run("keeps flattening ordinary filter configuration keys", func(t *testing.T) {
 		t.Parallel()
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t),
-			inlineSpec(`{"requests_per_second":100,"burst":200}`), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: inlineSpec(`{"requests_per_second":100,"burst":200}`)}, "")
 		if err != nil {
 			t.Fatalf("ordinary configuration keys must keep flattening: %v", err)
 		}
@@ -652,7 +650,7 @@ func TestRenderProxyConfig_InlineFilter(t *testing.T) {
 		}},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"main"}}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -697,7 +695,7 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 	}
 	renderClusters := func(t *testing.T, spec *praxisv1alpha1.ProxySpec) []map[string]any {
 		t.Helper()
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -783,7 +781,7 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 
 	t.Run("omits clusters when none are declared", func(t *testing.T) {
 		t.Parallel()
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), clusterSpec(), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: clusterSpec()}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -799,7 +797,7 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 			Endpoints: endpoints("a:80"),
 			Config:    raw(`{"name":"b","endpoints":["b:80"],"read_timeout_ms":5,"health_check":{}}`),
 		})
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err == nil {
 			t.Fatal("expected a reserved-key error")
 		}
@@ -820,7 +818,7 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 			Endpoints: endpoints("s3:443"),
 			Config:    raw(`{"health_check":{"path":"praxis://files/ca"}}`),
 		})
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err == nil || !strings.Contains(err.Error(), `cluster "s3"`) || !strings.Contains(err.Error(), "not supported") {
 			t.Fatalf("expected a file-reference error naming the cluster, got: %v", err)
 		}
@@ -832,7 +830,7 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 		after := clusterSpec(praxisv1alpha1.ProxyCluster{Name: "a", Endpoints: endpoints("b:80")})
 
 		revisions := func(spec *praxisv1alpha1.ProxySpec) (string, string) {
-			rendered, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+			rendered, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 			if err != nil {
 				t.Fatalf("render: %v", err)
 			}
@@ -1115,7 +1113,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 			inline("a", "auth", "", praxisv1alpha1.FileReference{Name: "a", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "shared"}}),
 			inline("b", "auth", "", praxisv1alpha1.FileReference{Name: "b", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "shared"}}),
 		)
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1133,7 +1131,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 			inline("a", "auth", "", praxisv1alpha1.FileReference{Name: "a", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "shared"}}),
 			inline("b", "auth", "", praxisv1alpha1.FileReference{Name: "b", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "shared"}}),
 		)
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err == nil {
 			t.Fatal("expected a collision error for a Secret and ConfigMap sharing a name in one chain")
 		}
@@ -1151,7 +1149,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 				praxisv1alpha1.FileReference{Name: "ka", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds", Key: &ka}},
 			),
 		)
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1173,7 +1171,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 				praxisv1alpha1.FileReference{Name: "w", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "creds"}},
 			),
 		)
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1204,7 +1202,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 		spec := inlineFilesSpec(
 			inline("bad", "auth", `{"overlay_file":"praxis://files/a/b"}`),
 		)
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err == nil {
 			t.Fatal("expected an error for a malformed file URI")
 		}
@@ -1218,7 +1216,7 @@ func TestRenderProxyConfig_ChainProjections(t *testing.T) {
 		spec := inlineFilesSpec(
 			inline("f", "auth", "", praxisv1alpha1.FileReference{Name: "unused", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "unused-cm"}}),
 		)
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1255,7 +1253,7 @@ func TestRenderProxyConfig_PolicyRef(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Namespace: "other-ns", Name: "my-policy"},
 			Spec:       praxisv1alpha1.PolicySpec{Document: policyDocument},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1296,7 +1294,7 @@ func TestRenderProxyConfig_PolicyRef(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Namespace: "my-ns", Name: "local-policy"},
 			Spec:       praxisv1alpha1.PolicySpec{Document: policyDocument},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "my-ns", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "my-ns", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1371,7 +1369,7 @@ func TestRenderProxyConfig_PolicyFilterConfig(t *testing.T) {
 			},
 		},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1476,7 +1474,7 @@ func TestRenderProxyConfig_PolicyDocumentCollection(t *testing.T) {
 			Spec:       praxisv1alpha1.PolicySpec{Document: secondDocument},
 		},
 	)
-	got, err := renderProxyConfig(t.Context(), reader, spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), reader, &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1565,7 +1563,7 @@ func TestRenderProxyConfig_LongPolicyName(t *testing.T) {
 				}}}},
 				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 			}
-			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, namespace, "")
+			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: namespace, Spec: spec}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1604,7 +1602,7 @@ func TestRenderProxyConfig_CrossNamespacePolicyDocumentErrors(t *testing.T) {
 				}}},
 				Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 			}
-			_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+			_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 			if err == nil {
 				t.Fatal("expected an invalid policy document error")
 			}
@@ -1643,7 +1641,7 @@ func TestRenderProxyConfig_PolicyAcrossChainsSingleKey(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "shared-policy"},
 		Spec:       praxisv1alpha1.PolicySpec{Document: "kind: shared"},
 	})
-	got, err := renderProxyConfig(t.Context(), reader, spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), reader, &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1673,7 +1671,7 @@ func TestRenderProxyConfig_PolicyLookupError(t *testing.T) {
 	}
 	// The referenced Policy is absent from the reader, so the render
 	// fails with the lookup error.
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err == nil {
 		t.Fatalf("expected a policy lookup error, got config %q", got.Config)
 	}
@@ -1720,7 +1718,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1761,7 +1759,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec("other-ns"), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("other-ns")}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1782,7 +1780,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Namespace: "other-ns", Name: "guard"},
 			Spec:       praxisv1alpha1.PolicySpec{Document: "kind: plain"},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec("other-ns"), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("other-ns")}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1807,7 +1805,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 				}},
 			},
 		}
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 		if err == nil {
 			t.Fatal("expected a render error for an undeclared file URI in the policy document")
 		}
@@ -1849,7 +1847,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1879,7 +1877,7 @@ func TestRenderProxyConfig_PolicyFiles(t *testing.T) {
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1919,7 +1917,7 @@ func TestRenderProxyConfig_PolicyDocumentScalars(t *testing.T) {
 					}},
 				},
 			}
-			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+			got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 			if err != nil {
 				t.Fatalf("render: %v", err)
 			}
@@ -1970,7 +1968,7 @@ literal: prefix praxis://files/keys
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 		if err != nil {
 			t.Fatalf("render: %v", err)
 		}
@@ -2027,7 +2025,7 @@ func TestRenderProxyConfig_PolicyFileURIValidation(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "guard"},
 			Spec:       praxisv1alpha1.PolicySpec{Document: "engine_settings:\n  key_file: praxis://files/keys\n"},
 		}
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 		if err == nil {
 			t.Fatal("expected a render error for a file URI in a policy that declares no files")
 		}
@@ -2059,7 +2057,7 @@ func TestRenderProxyConfig_PolicyFileURIValidation(t *testing.T) {
 				}},
 			},
 		}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -2121,7 +2119,7 @@ func TestRenderProxyConfig_Conditions(t *testing.T) {
 		}},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2172,7 +2170,7 @@ func TestRenderProxyConfig_UpstreamMatch(t *testing.T) {
 		}},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2200,7 +2198,7 @@ func TestRenderProxyConfig_FilterChainRefs(t *testing.T) {
 		},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080, FilterChains: []string{"a", "b"}}},
 	}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2231,7 +2229,7 @@ func TestRenderProxyConfig_UnsupportedFilterRef(t *testing.T) {
 		}},
 		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
 	}
-	_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	_, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err == nil {
 		t.Fatal("expected error for unsupported filter reference")
 	}
@@ -2455,7 +2453,7 @@ func TestRenderProxyConfig_ReadinessListener(t *testing.T) {
 
 	render := func(t *testing.T, spec *praxisv1alpha1.ProxySpec) nativeConfig {
 		t.Helper()
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -2603,7 +2601,7 @@ func TestRenderProxyConfig_ReadinessListenerFamily(t *testing.T) {
 
 	render := func(t *testing.T, spec *praxisv1alpha1.ProxySpec, primary corev1.IPFamily) nativeConfig {
 		t.Helper()
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", primary)
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, primary)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

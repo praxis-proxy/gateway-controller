@@ -1,0 +1,144 @@
+# a listener is served with every request filter it asks for or not at all.
+# four are left out: one names a policy that does not exist, one a policy
+# that reads a token no gateway's pods are given, one asks for an auth server
+# and one shares its port with a listener that asks for no filters. that one,
+# and the listener that asks for a policy on a port of its own, are served
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: infra
+  uid: edge-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  gatewayClassName: praxis
+  listeners:
+  - name: missing
+    port: 8081
+    protocol: HTTP
+    filters:
+      requests:
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: read-only
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: gone
+  - name: token
+    port: 8082
+    protocol: HTTP
+    filters:
+      requests:
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: exchange
+  - name: external
+    port: 8083
+    protocol: HTTP
+    filters:
+      requests:
+      - type: ExternalAuth
+        externalAuth:
+          protocol: HTTP
+          backendRef:
+            name: auth
+            port: 9000
+  - name: guarded
+    port: 8084
+    protocol: HTTP
+    hostname: shop.example.com
+    filters:
+      requests:
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: read-only
+  - name: open
+    port: 8084
+    protocol: HTTP
+  - name: alone
+    port: 8085
+    protocol: HTTP
+    filters:
+      requests:
+      - type: ExtensionRef
+        extensionRef:
+          group: praxis.io
+          kind: Policy
+          name: read-only
+---
+apiVersion: praxis.io/v1alpha1
+kind: Policy
+metadata:
+  name: read-only
+  namespace: infra
+spec:
+  document: |
+    engine_settings:
+      dispatch: policy
+    global:
+      authorization:
+        pre_invocation:
+        - cel: { expr: "http.method == 'GET'" }
+      pdp:
+      - kind: cel
+---
+apiVersion: praxis.io/v1alpha1
+kind: Policy
+metadata:
+  name: exchange
+  namespace: infra
+spec:
+  document: |
+    token: praxis://files/identity
+  files:
+  - name: identity
+    serviceAccountTokenRef:
+      name: identity
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: infra
+  uid: shop-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:01:00Z"
+spec:
+  parentRefs:
+  - name: edge
+  rules:
+  - backendRefs:
+    - name: shop
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: shop-7xk2p
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: shop
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.1.11

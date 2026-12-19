@@ -1,0 +1,105 @@
+filter_chains:
+- filters:
+  - filter: router
+    multi_level_subdomain_matching: true
+    name: router
+    routes:
+    - cluster: infra-site-0-143382b0f605
+      path_prefix: /docs
+    - cluster: infra-site-1-c690dc235acf
+      path_prefix: /api
+    - cluster: infra-site-2-b322d3bb91f3
+      path_prefix: /
+  - clusters:
+    - endpoints:
+      - 192.0.2.1:9
+      http:
+        application_protocol: infra-site-0-143382b0f605
+      name: infra-site-0-143382b0f605
+    - endpoints:
+      - 10.0.1.11:8080
+      http:
+        application_protocol: infra-site-1-c690dc235acf
+      name: infra-site-1-c690dc235acf
+    - endpoints:
+      - 10.0.1.11:8080
+      http:
+        application_protocol: infra-site-2-b322d3bb91f3
+      name: infra-site-2-b322d3bb91f3
+    filter: load_balancer
+    name: load-balancer
+  name: port-80-routing
+- filters:
+  - conditions:
+    - when:
+        selected_upstream:
+          application_protocol: infra-site-0-143382b0f605
+    filter: redirect
+    location: https://docs.example.com${path}${query}
+    name: infra-site-0-143382b0f605-redirect
+    status: 301
+  - conditions:
+    - when:
+        selected_upstream:
+          application_protocol: infra-site-1-c690dc235acf
+    filter: headers
+    name: infra-site-1-c690dc235acf-request-headers
+    request_add:
+    - name: x-forwarded-prefix
+      value: /api
+    request_remove:
+    - x-debug
+    request_set:
+    - name: x-gateway
+      value: edge
+  - allow_rewrite_override: true
+    conditions:
+    - when:
+        selected_upstream:
+          application_protocol: infra-site-1-c690dc235acf
+    filter: path_rewrite
+    name: infra-site-1-c690dc235acf-path
+    replace:
+      pattern: ^/api(/.*)?$
+      replacement: ${1}
+  - conditions:
+    - when:
+        selected_upstream:
+          application_protocol: infra-site-1-c690dc235acf
+    filter: headers
+    name: infra-site-1-c690dc235acf-host
+    request_set:
+    - name: host
+      value: api.internal
+  - conditions:
+    - when:
+        selected_upstream:
+          application_protocol: infra-site-2-b322d3bb91f3
+    filter: headers
+    name: infra-site-2-b322d3bb91f3-response-headers
+    response_remove:
+    - server
+    response_set:
+    - name: cache-control
+      value: no-store
+  name: port-80-route-filters-0
+- filters:
+  - body: b5c2bb75b921
+    conditions:
+    - when:
+        path: /praxis/config-revision
+    filter: static_response
+    status: 200
+  - filter: static_response
+    status: 200
+  name: readiness
+listeners:
+- address: 0.0.0.0:8080
+  filter_chains:
+  - port-80-routing
+  - port-80-route-filters-0
+  name: port-80
+- address: 0.0.0.0:19902
+  filter_chains:
+  - readiness
+  name: readiness

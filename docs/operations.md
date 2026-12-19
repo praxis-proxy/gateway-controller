@@ -241,6 +241,12 @@ never appear in status, conditions, logs, or the rendered configuration. The
 workload receives Secret material only through Kubernetes' own projection:
 environment variables (`secretEnv`) and volume mounts (TLS certificates).
 
+The Gateway API layer does more with a listener's certificate. It parses the
+key pair before serving it, and when the Secret is in another namespace it
+writes a copy of `tls.crt` and `tls.key` into the Gateway's namespace, where
+the pods can mount it. The [README](../README.md#gateway-api) describes the
+copy.
+
 Changing the content of a **listener certificate** Secret enqueues the proxies
 that reference it, which re-resolve the reference and update `ResolvedRefs`.
 The certificate itself reaches the runtime through the
@@ -364,4 +370,6 @@ controller, unresolved-reference polling load, failed child publications by
 stage, the number of Proxies with failed publications and policy status-write
 conflicts by writer. The
 [README](../README.md#operator-metrics) documents the full set, what each
-metric claims, and how to scrape it.
+metric claims, and how to scrape it. A failed write of a child of a Gateway's
+proxy counts by stage with a Proxy's; Gateway reconciles are not in the
+outcomes metric.

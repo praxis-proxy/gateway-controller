@@ -1,0 +1,111 @@
+# two listeners on one port whose hostnames overlap. site's route would match
+# any request for shop.example.com too, but a request goes to the listener
+# whose hostname fits it most closely and only that listener's routes serve
+# it: what shop's route does not take answers 404 rather than reach site
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: infra
+  uid: edge-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  gatewayClassName: praxis
+  listeners:
+  - name: any
+    port: 80
+    protocol: HTTP
+    hostname: "*.example.com"
+  - name: shop
+    port: 80
+    protocol: HTTP
+    hostname: shop.example.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: site
+  namespace: infra
+  uid: site-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:01:00Z"
+spec:
+  parentRefs:
+  - name: edge
+    sectionName: any
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: site
+      port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: infra
+  uid: shop-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:02:00Z"
+spec:
+  parentRefs:
+  - name: edge
+    sectionName: shop
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /cart
+    backendRefs:
+    - name: shop
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: site
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: site-b7m3q
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: site
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.1.11
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: shop-7xk2p
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: shop
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.2.11

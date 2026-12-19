@@ -1,0 +1,145 @@
+# listener and route hostnames, exact and prefix paths, and a method and a
+# header match over two routes. the router lists its routes in the order
+# gateway api ranks them and, where praxis would rank one lower, has it require
+# a marker header that every request is given
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: infra
+  uid: edge-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  gatewayClassName: praxis
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+    hostname: "*.example.com"
+---
+# shop.example.org is outside the listener's hostname, so it is not served
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: store
+  namespace: infra
+  uid: store-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:01:00Z"
+spec:
+  parentRefs:
+  - name: edge
+  hostnames:
+  - shop.example.com
+  - shop.example.org
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: store
+      port: 8080
+  - matches:
+    - path:
+        type: Exact
+        value: /checkout
+      method: POST
+    backendRefs:
+    - name: checkout
+      port: 8080
+---
+# without hostnames of its own, the route takes the listener's. on
+# shop.example.com it loses to store, whose hostname is the more specific
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: canary
+  namespace: infra
+  uid: canary-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:02:00Z"
+spec:
+  parentRefs:
+  - name: edge
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+      headers:
+      - name: X-Canary
+        value: "true"
+    backendRefs:
+    - name: canary
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: store-4bq8w
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: store
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.1.11
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: checkout-9tfz2
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: checkout
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.2.11
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canary
+  namespace: infra
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: canary-m2x7c
+  namespace: infra
+  labels:
+    kubernetes.io/service-name: canary
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.3.11

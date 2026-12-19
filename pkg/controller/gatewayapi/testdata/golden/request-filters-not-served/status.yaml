@@ -1,0 +1,190 @@
+gateway:
+  conditions:
+  - type: Accepted
+    status: "True"
+    reason: ListenersNotValid
+    message: 'Listeners not valid: external (UnsupportedValue), guarded (UnsupportedValue); valid: missing, token, open, alone'
+    observedGeneration: 1
+  - type: Programmed
+    status: "True"
+    reason: Programmed
+    message: The proxy is ready and has an address
+    observedGeneration: 1
+  addresses:
+  - type: IPAddress
+    value: 192.0.2.10
+  listeners:
+  - name: missing
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "False"
+      reason: InvalidListenerFilterRef
+      message: 'filters.requests[1]: Policy gone does not exist in namespace infra'
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: A request filter of the listener does not resolve, so it is not served
+      observedGeneration: 1
+  - name: token
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "False"
+      reason: InvalidListenerFilterRef
+      message: 'filters.requests[0]: Policy exchange reads a service account token as file identity, and a Gateway''s pods are given none'
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: A request filter of the listener does not resolve, so it is not served
+      observedGeneration: 1
+  - name: external
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "False"
+      reason: UnsupportedValue
+      message: 'filters.requests[0]: ExternalAuth request filters are not supported'
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: The listener is not valid, so it is not served
+      observedGeneration: 1
+  - name: guarded
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "False"
+      reason: UnsupportedValue
+      message: Port 8084 is shared with listener open, which does not ask for the same request filters, and the filters of a port run on every request to it
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: 'No hostname or protocol conflict with another listener: Accepted says what it shares its port with'
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: The listener is not valid, so it is not served
+      observedGeneration: 1
+  - name: open
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "True"
+      reason: Programmed
+      message: The proxy is ready and has an address
+      observedGeneration: 1
+  - name: alone
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "True"
+      reason: Programmed
+      message: The proxy is ready and has an address
+      observedGeneration: 1
+httpRoutes:
+- namespace: infra
+  name: shop
+  parents:
+  - parentRef:
+      name: edge
+    controllerName: praxis.io/gateway-controller
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: 'Attached to listeners missing, token, external, guarded, open, alone; listeners missing, token, external, guarded do not serve: see the Gateway''s status'
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1

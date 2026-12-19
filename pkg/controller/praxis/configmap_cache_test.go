@@ -35,9 +35,9 @@ func TestConfigMapPublicationBypassesCache(t *testing.T) {
 			r := &ProxyReconciler{Client: cached, APIReader: base, Scheme: base.Scheme()}
 			publish := func(content string) error {
 				if kind == "native" {
-					return r.reconcileConfigMap(ctx, proxy, content, "published")
+					return r.publisher().reconcileConfigMap(ctx, proxyWorkload(proxy), content, "published")
 				}
-				return r.reconcilePolicyDocuments(ctx, proxy, "published", map[string]string{"/etc/praxis/policy.yaml": content})
+				return r.publisher().reconcilePolicyDocuments(ctx, proxyWorkload(proxy), "published", map[string]string{"/etc/praxis/policy.yaml": content})
 			}
 			for _, content := range []string{"first", "second", "second"} {
 				if err := publish(content); err != nil {
@@ -73,7 +73,7 @@ func TestConfigMapPruningUsesMetadataList(t *testing.T) {
 		},
 	})
 	r := &ProxyReconciler{Client: cached, APIReader: base, Scheme: base.Scheme()}
-	if _, err := r.pruneOrphanConfigMaps(t.Context(), guardTestProxy()); err != nil {
+	if _, err := r.publisher().pruneOrphanConfigMaps(t.Context(), proxyWorkload(guardTestProxy())); err != nil {
 		t.Fatal(err)
 	}
 }

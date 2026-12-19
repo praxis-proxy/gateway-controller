@@ -24,7 +24,7 @@ func TestInlineTokenAliases(t *testing.T) {
 	missing := praxisv1alpha1.FileReference{Name: "unused", ServiceAccountTokenRef: &praxisv1alpha1.ServiceAccountTokenReference{Name: "missing"}}
 	spec := inlineFilesSpec(praxisv1alpha1.FilterEntry{Name: "auth", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "auth", Config: &runtime.RawExtension{Raw: []byte(`{"token":"praxis://files/credential"}`)}, Files: []praxisv1alpha1.FileReference{token, missing}}})
 	spec.ServiceAccountTokens = []praxisv1alpha1.ServiceAccountToken{{Name: "unreferenced"}, {Name: "api"}}
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestInlineTokenAliases(t *testing.T) {
 		praxisv1alpha1.FilterEntry{Name: "owner", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "auth", Files: []praxisv1alpha1.FileReference{token}}},
 		praxisv1alpha1.FilterEntry{Name: "other", InlineFilter: &praxisv1alpha1.InlineFilter{Type: "auth", Config: &runtime.RawExtension{Raw: []byte(`{"token":"praxis://files/credential"}`)}}},
 	)
-	if _, err := renderProxyConfig(t.Context(), newRenderReader(t), other, "default", ""); err == nil {
+	if _, err := renderProxyConfig(t.Context(), newRenderReader(t), &Workload{Namespace: "default", Spec: other}, ""); err == nil {
 		t.Fatal("aliases must be local to their filter")
 	}
 	for _, tc := range []struct {
