@@ -64,6 +64,7 @@ Every reason the proxy controller writes, and what it claims:
 | `Ready` | `True` | `DeploymentReady` | The Deployment rolled out the startup revision, including the declared token volumes and mounts: replicas, updated replicas, and ready replicas all equal the desired count. |
 | `Ready` | `False` | `NoReadyReplicas` | The Deployment is missing, or zero of the desired replicas are ready. |
 | `Ready` | `False` | `RollingOut` | The Deployment has not reached the requested startup settings and replica readiness. A rollout may be in progress, or publication may be blocked before the requested workload changes can be applied. |
+| `Ready` | `False` | `RolloutFailed` | The Deployment has observed its current generation and reports `Progressing=False/ProgressDeadlineExceeded`: the rollout has stopped progressing rather than still catching up. Set whether or not any replica is currently serving. The reason falls back to `RollingOut` or `DeploymentReady` once progress resumes. |
 | `Ready` | `False` | `ValidationError` | The spec failed validation (set together with the other conditions). |
 | `TokenProjectionsApplied` | `True` | `Applied` | The stored owned Deployment template matches the requested identity and managed token inventory. |
 | `TokenProjectionsApplied` | `False` | `DeploymentNotFound` | No Deployment owned by this Proxy was found. |
@@ -116,12 +117,15 @@ can be applied; `RollingOut` alone does not establish that a rollout has
 started. Failure conditions from older generations and non-blocking token
 reference diagnostics do not add this context to the current observation.
 
-For an incomplete rollout, `Ready` reports "Deployment progress deadline
-exceeded" when the Deployment has observed its current generation and reports
-`Progressing=False/ProgressDeadlineExceeded`. The reason remains `RollingOut`
-or `NoReadyReplicas`, according to the number of ready replicas. An older
-Deployment observation does not add this diagnostic, and a completed rollout
-reports `Ready=True/DeploymentReady`.
+For a stalled rollout, `Ready` reports reason `RolloutFailed` and the message
+"Deployment progress deadline exceeded" when the Deployment has observed its
+current generation and reports `Progressing=False/ProgressDeadlineExceeded`.
+This distinct reason separates a stopped rollout from a normal in-progress one
+(`RollingOut`) so operators and automation can tell them apart without parsing
+the message, and it is set regardless of how many replicas are still serving.
+An older Deployment observation does not add this diagnostic. The reason does
+not persist after recovery: once progress resumes it falls back to `RollingOut`,
+and a completed rollout reports `Ready=True/DeploymentReady`.
 
 For example, adding a missing Policy reference without changing startup
 settings sets `Accepted=False` and `ResolvedRefs=False` with reason

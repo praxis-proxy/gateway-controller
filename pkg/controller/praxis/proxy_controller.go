@@ -1631,6 +1631,10 @@ func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deploy
 		deploy.Status.ReadyReplicas == desired &&
 		deploy.Status.UnavailableReplicas == 0 &&
 		hasDesiredTokenProjections(deploy, &proxy.Spec)
+	// A stalled rollout drives both a distinct Ready reason (RolloutFailed) and a
+	// message diagnostic, so a stopped rollout is machine-distinguishable from a
+	// normal in-progress one. Reading the current Progressing condition makes the
+	// reason self-clearing: it falls back to RollingOut once progress resumes.
 	rolloutFailure := ""
 	if deploy.Status.ObservedGeneration >= deploy.Generation && slices.ContainsFunc(deploy.Status.Conditions, func(condition appsv1.DeploymentCondition) bool {
 		return condition.Type == appsv1.DeploymentProgressing && condition.Status == corev1.ConditionFalse && condition.Reason == "ProgressDeadlineExceeded"
@@ -1648,18 +1652,26 @@ func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deploy
 			ObservedGeneration: proxy.Generation,
 		})
 	case deploy.Status.ReadyReplicas == 0:
+		reason := "NoReadyReplicas"
+		if rolloutFailure != "" {
+			reason = "RolloutFailed"
+		}
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
-			Reason:             "NoReadyReplicas",
+			Reason:             reason,
 			Message:            fmt.Sprintf("0/%d replicas ready", desired) + rolloutFailure,
 			ObservedGeneration: proxy.Generation,
 		})
 	default:
+		reason := "RollingOut"
+		if rolloutFailure != "" {
+			reason = "RolloutFailed"
+		}
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
-			Reason:             "RollingOut",
+			Reason:             reason,
 			Message:            fmt.Sprintf("%d/%d updated, %d/%d ready", deploy.Status.UpdatedReplicas, desired, deploy.Status.ReadyReplicas, desired) + rolloutFailure,
 			ObservedGeneration: proxy.Generation,
 		})

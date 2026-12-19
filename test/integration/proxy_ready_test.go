@@ -2,10 +2,12 @@ package integration
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
@@ -29,16 +31,9 @@ var _ = Describe("Proxy readiness publication context", func() {
 
 			// envtest has no Deployment controller. Model a completed rollout to
 			// test persisted status semantics, without claiming real pod readiness.
-			Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-				deployment := &appsv1.Deployment{}
-				if err := k8sClient.Get(ctx, key, deployment); err != nil {
-					return err
-				}
-				deployment.Status = appsv1.DeploymentStatus{
-					ObservedGeneration: deployment.Generation, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1,
-				}
-				return k8sClient.Status().Update(ctx, deployment)
-			})).To(Succeed())
+			setDeploymentStatus(ctx, key, func(deployment *appsv1.Deployment) {
+				deployment.Status.Replicas, deployment.Status.UpdatedReplicas, deployment.Status.ReadyReplicas = 1, 1, 1
+			})
 			var published string
 			var publishedGeneration int64
 			Eventually(func(gom Gomega) {
@@ -129,5 +124,83 @@ var _ = Describe("Proxy readiness publication context", func() {
 				gom.Expect(ready.Reason).To(Equal("DeploymentReady"))
 				gom.Expect(ready.Message).To(Equal("1/1 replicas ready"))
 			}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+		})
+
+	It("distinguishes a stalled rollout from a normal one and clears on recovery",
+		func(ctx context.Context) {
+			proxy := validProxy("ready-stalled-rollout")
+			createProxy(ctx, proxy)
+			key := client.ObjectKeyFromObject(proxy)
+			Eventually(func(gom Gomega) {
+				current := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				gom.Expect(current.Status.PublishedRevision).NotTo(BeEmpty())
+			}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+			observe := func(mutate func(deployment *appsv1.Deployment)) {
+				GinkgoHelper()
+				setDeploymentStatus(ctx, key, func(deployment *appsv1.Deployment) {
+					deployment.Status.Replicas = 1
+					mutate(deployment)
+				})
+			}
+			expectReady := func(reason string, deadlineMessage bool) {
+				GinkgoHelper()
+				Eventually(func(gom Gomega) {
+					current := &praxisv1alpha1.Proxy{}
+					gom.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+					ready := meta.FindStatusCondition(current.Status.Conditions, "Ready")
+					gom.Expect(ready).NotTo(BeNil())
+					gom.Expect(ready.Reason).To(Equal(reason))
+					gom.Expect(ready.ObservedGeneration).To(Equal(current.Generation))
+					gom.Expect(strings.Contains(strings.ToLower(ready.Message), "progress deadline")).
+						To(Equal(deadlineMessage))
+				}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+			}
+			progressing := func(status corev1.ConditionStatus, reason string) appsv1.DeploymentCondition {
+				return appsv1.DeploymentCondition{
+					Type: appsv1.DeploymentProgressing, Status: status, Reason: reason,
+				}
+			}
+
+			By("reporting a normal in-progress rollout as RollingOut")
+			observe(func(deployment *appsv1.Deployment) {
+				deployment.Status.ReadyReplicas = 1
+				deployment.Status.UpdatedReplicas = 0
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{
+					progressing(corev1.ConditionTrue, "ReplicaSetUpdated"),
+				}
+			})
+			expectReady("RollingOut", false)
+
+			By("reporting a stalled rollout with a distinct RolloutFailed reason")
+			observe(func(deployment *appsv1.Deployment) {
+				deployment.Status.ReadyReplicas = 1
+				deployment.Status.UpdatedReplicas = 0
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{
+					progressing(corev1.ConditionFalse, "ProgressDeadlineExceeded"),
+				}
+			})
+			expectReady("RolloutFailed", true)
+
+			By("falling back to RollingOut once progress resumes")
+			observe(func(deployment *appsv1.Deployment) {
+				deployment.Status.ReadyReplicas = 1
+				deployment.Status.UpdatedReplicas = 0
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{
+					progressing(corev1.ConditionTrue, "ReplicaSetUpdated"),
+				}
+			})
+			expectReady("RollingOut", false)
+
+			By("reporting DeploymentReady once the rollout completes, even if a stale deadline condition lingers")
+			observe(func(deployment *appsv1.Deployment) {
+				deployment.Status.ReadyReplicas = 1
+				deployment.Status.UpdatedReplicas = 1
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{
+					progressing(corev1.ConditionFalse, "ProgressDeadlineExceeded"),
+				}
+			})
+			expectReady("DeploymentReady", false)
 		})
 })
