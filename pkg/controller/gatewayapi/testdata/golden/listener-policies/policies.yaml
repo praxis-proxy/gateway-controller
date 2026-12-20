@@ -1,0 +1,37 @@
+# infra_read-only.yaml
+engine_settings:
+  dispatch: policy
+global:
+  authorization:
+    pre_invocation:
+    - cel: { expr: "http.method == 'GET'" }
+  pdp:
+  - kind: cel
+---
+# port-80-policies_infra_api-keys.yaml
+engine_settings:
+    dispatch: policy
+plugins:
+    - name: api-keys
+      kind: identity/api-key
+      hooks: [identity.resolve]
+      on_error: fail
+      config:
+        credential:
+            kind: header
+            name: Authorization
+        prefix: "Bearer sk-test-"
+        provider:
+            kind: file
+            path: /var/run/praxis/filter-chains/port-80-policies/files/infra/api-keys/keys.yaml
+            index: sha256
+        record_map:
+            subject:
+                id: user
+global:
+    authentication:
+        - api-keys
+    authorization:
+        pre_invocation:
+            - "require(authenticated)"
+---

@@ -25,6 +25,11 @@ when reading them:
   the Deployment rollout completed for the startup revision. Neither confirms
   that running pods have hot-reloaded the configuration. For a Policy,
   `Programmed=True` records that a Proxy published configuration using it.
+- With `--enable-gateway-api`, GatewayClass, Gateway and HTTPRoute report
+  through the conditions Gateway API defines. A Gateway's `Programmed` waits
+  for its pods to serve the configuration; see the
+  [status reference](status-reference.md#gateway-api-status) for the reasons
+  that are not Gateway API's own.
 - Compare the condition's `observedGeneration` with `metadata.generation` to
   see whether the condition describes the current spec. A failed reconcile can
   leave both the condition and `status.observedGeneration` unchanged.
@@ -39,7 +44,7 @@ controller-runtime's built-ins, the controller registers:
 | Metric | Type | What it answers |
 |---|---|---|
 | `gateway_controller_reconcile_outcomes_total` | counter | Proxy and Policy reconciles by `controller` and `outcome`, including configuration and dependency failures reported in status |
-| `gateway_controller_publication_failures_total` | counter | Failed child-resource writes by `stage` (`configmap`, `policydocuments`, `deployment`, `service`) |
+| `gateway_controller_publication_failures_total` | counter | Failed child-resource writes by `stage` (`configmap`, `policydocuments`, `serviceaccount`, `deployment`, `service`), for a Proxy or a Gateway |
 | `gateway_controller_policy_status_conflicts_total` | counter | Optimistic-lock conflicts on shared policy status, by `writer` |
 | `gateway_controller_unresolved_reference_proxies` | gauge | Proxies whose references are unresolved and are being polled |
 
@@ -52,7 +57,9 @@ error or requeue appears as `result="success"` in
 `controller_runtime_reconcile_total`. A scheduled `RequeueAfter` appears as
 `result="requeue_after"`.
 `gateway_controller_reconcile_outcomes_total` reports the outcome for Proxy and
-Policy, including invalid configuration and unresolved references.
+Policy, including invalid configuration and unresolved references. The
+Gateway API controllers are not in it: for them the built-in counter and the
+conditions are the signals.
 
 ## Accessing the signals
 
@@ -91,13 +98,13 @@ to distinguish failures from scheduled requeues.
 
 ### Publication failure and recovery
 
-> A failed publication write is currently not reflected in the Proxy's status —
-> `Programmed` keeps the last successful value — so diagnose it from the logs and
-> metrics below.
+> A failed publication write is reported on `Programmed`, for a Proxy and for a
+> Gateway; the [status reference](status-reference.md) lists the reasons. Status
+> leaves the cause out: find it in the logs and metrics below.
 
 1. Check `gateway_controller_publication_failures_total` by `stage` to identify
    the operation that failed. Look for a `Reconciler error` entry in the manager
-   logs to find the affected Proxy and the underlying error.
+   logs to find the affected Proxy or Gateway and the underlying error.
 2. Compare the Proxy's `Programmed.observedGeneration` with
    `metadata.generation`. After a failed write, `Programmed=True` can still
    refer to the last successful publication. Both `desiredRevision` and

@@ -1,0 +1,37 @@
+filter_chains:
+- filters:
+  - filter: router
+    multi_level_subdomain_matching: true
+    name: router
+    routes:
+    - cluster: infra-shop-0-954184ecfae9
+      path_prefix: /shop
+  - clusters:
+    - endpoints:
+      - 10.0.1.11:8080
+      - 10.0.1.12:8080
+      http:
+        application_protocol: infra-shop-0-954184ecfae9
+      name: infra-shop-0-954184ecfae9
+    filter: load_balancer
+    name: load-balancer
+  name: port-80-routing
+- filters:
+  - body: efe88a661cf0
+    conditions:
+    - when:
+        path: /praxis/config-revision
+    filter: static_response
+    status: 200
+  - filter: static_response
+    status: 200
+  name: readiness
+listeners:
+- address: 0.0.0.0:8080
+  filter_chains:
+  - port-80-routing
+  name: port-80
+- address: 0.0.0.0:19902
+  filter_chains:
+  - readiness
+  name: readiness

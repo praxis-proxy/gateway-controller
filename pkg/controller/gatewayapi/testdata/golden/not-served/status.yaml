@@ -1,0 +1,89 @@
+gateway:
+  conditions:
+  - type: Accepted
+    status: "True"
+    reason: ListenersNotValid
+    message: 'Listeners not valid: tcp (UnsupportedProtocol); valid: http'
+    observedGeneration: 1
+  - type: Programmed
+    status: "True"
+    reason: Programmed
+    message: The proxy is ready and has an address
+    observedGeneration: 1
+  addresses:
+  - type: IPAddress
+    value: 192.0.2.10
+  listeners:
+  - name: http
+    attachedRoutes: 1
+    supportedKinds:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Listener is valid
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "True"
+      reason: Programmed
+      message: The proxy is ready and has an address
+      observedGeneration: 1
+  - name: tcp
+    attachedRoutes: 0
+    supportedKinds: []
+    conditions:
+    - type: Accepted
+      status: "False"
+      reason: UnsupportedProtocol
+      message: 'Protocol TCP is not supported: only HTTP and HTTPS are'
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: Conflicted
+      status: "False"
+      reason: NoConflicts
+      message: No conflict with another listener
+      observedGeneration: 1
+    - type: Programmed
+      status: "False"
+      reason: Invalid
+      message: The listener is not valid, so it is not served
+      observedGeneration: 1
+httpRoutes:
+- namespace: infra
+  name: shop
+  parents:
+  - parentRef:
+      name: edge
+    controllerName: praxis.io/gateway-controller
+    conditions:
+    - type: Accepted
+      status: "True"
+      reason: Accepted
+      message: Attached to listener http
+      observedGeneration: 1
+    - type: ResolvedRefs
+      status: "True"
+      reason: ResolvedRefs
+      message: All references are resolved
+      observedGeneration: 1
+    - type: PartiallyInvalid
+      status: "True"
+      reason: UnsupportedValue
+      message: 'Dropped Rule 1: filters[0]: RequestMirror filters are not supported'
+      observedGeneration: 1

@@ -1,0 +1,78 @@
+# the default install with gateway api support switched on: the layer's rbac,
+# the manager flag that starts it, and a gatewayclass. the gateway api crds are
+# not part of it: install them first.
+resources:
+  - ../default
+  - rbac
+  - gatewayclass.yaml
+
+# the policies that hold the manager to prompting its own pods and to writing
+# only certificate copies know it by the username of its service account,
+# whose namespace and name the default install sets
+replacements:
+  - source:
+      kind: ServiceAccount
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: gateway-controller-gatewayapi-pod-patches
+        fieldPaths:
+          - spec.matchConditions.[name=manager].expression
+        options:
+          delimiter: "'"
+          index: 3
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: gateway-controller-gatewayapi-certificate-copies
+        fieldPaths:
+          - spec.matchConditions.[name=manager].expression
+        options:
+          delimiter: "'"
+          index: 3
+  - source:
+      kind: ServiceAccount
+      fieldPath: metadata.name
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: gateway-controller-gatewayapi-pod-patches
+        fieldPaths:
+          - spec.matchConditions.[name=manager].expression
+        options:
+          delimiter: "'"
+          index: 7
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: gateway-controller-gatewayapi-certificate-copies
+        fieldPaths:
+          - spec.matchConditions.[name=manager].expression
+        options:
+          delimiter: "'"
+          index: 7
+
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: controller-manager
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --enable-gateway-api
+  # the manager's memory limit, from the default install's 128 Mi: rendering a
+  # config near the 1 MiB a ConfigMap holds allocates about 200 MiB, and the
+  # most the manager's cgroup reached with configs up to that size was 174 MiB,
+  # restarted with a Gateway and a Proxy at 1 MiB each and a Proxy past the
+  # limit retrying. 384 Mi is a little over twice that, for a collector that
+  # runs late and for more than one large config
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: controller-manager
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 384Mi

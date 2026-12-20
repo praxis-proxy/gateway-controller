@@ -27,7 +27,7 @@ func TestPolicyTokenAliasesAcrossEntries(t *testing.T) {
 	spec.ServiceAccountTokens = []praxisv1alpha1.ServiceAccountToken{{Name: "api"}}
 	key := client.ObjectKeyFromObject(policy)
 	reader := &changingPolicyReader{Reader: newRenderReader(t), snapshots: map[types.NamespacedName][]*praxisv1alpha1.Policy{key: {policy}}, gets: map[types.NamespacedName]int{}}
-	got, err := renderProxyConfig(t.Context(), reader, spec, "default", "")
+	got, err := renderProxyConfig(t.Context(), reader, &Workload{Namespace: "default", Spec: spec}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCrossNamespacePolicyUnusedSourceBlocks(t *testing.T) {
 			{Name: "credential", ServiceAccountTokenRef: &praxisv1alpha1.ServiceAccountTokenReference{Name: "api"}},
 			source,
 		}}}
-		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec("other"), "default", "")
+		got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("other")}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,18 +85,18 @@ func TestPolicyTokenAliasScopeAndRoot(t *testing.T) {
 		Spec: praxisv1alpha1.PolicySpec{Document: "file: praxis://files\n", Files: []praxisv1alpha1.FileReference{{
 			Name: "credential", ServiceAccountTokenRef: &praxisv1alpha1.ServiceAccountTokenReference{Name: "api"},
 		}}}}
-	if _, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", ""); err == nil {
+	if _, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, ""); err == nil {
 		t.Fatal("token-only Policy must reject the bare root")
 	}
 	policy.Spec.Files = append(policy.Spec.Files, praxisv1alpha1.FileReference{
 		Name: "ca", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "ca"},
 	})
-	got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+	got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 	if err != nil || !strings.Contains(got.PolicyDocuments["/etc/praxis/policies/main_default_guard.yaml"], "/var/run/praxis/filter-chains/main/files") {
 		t.Fatalf("mixed root: %+v, %v", got, err)
 	}
 	policy.Spec.Document = "file: praxis://files/other\n"
-	if _, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", ""); err == nil {
+	if _, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, ""); err == nil {
 		t.Fatal("Policy must reject an alias not declared by that Policy")
 	}
 }

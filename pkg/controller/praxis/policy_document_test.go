@@ -53,7 +53,7 @@ func TestPolicyDocumentWithoutURIValuesIsVerbatim(t *testing.T) {
 				if published != tc.document {
 					t.Errorf("withFiles=%v: document without URI values changed: got %q, want %q", withFiles, published, tc.document)
 				}
-				got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+				got, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 				if err != nil {
 					t.Fatalf("withFiles=%v: render document: %v", withFiles, err)
 				}
@@ -115,7 +115,7 @@ func TestPolicyDocumentRejectsAmbiguousYAML(t *testing.T) {
 					policy.Spec.Files = nil
 					policy.Spec.Document = strings.ReplaceAll(policy.Spec.Document, "praxis://files/keys", "ordinary")
 				}
-				_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), policyFileRefSpec(""), "default", "")
+				_, err := renderProxyConfig(t.Context(), newRenderReader(t, policy), &Workload{Namespace: "default", Spec: policyFileRefSpec("")}, "")
 				if err == nil {
 					t.Errorf("withFiles=%v: expected ambiguous or trailing YAML to be rejected", withFiles)
 				} else if !strings.Contains(err.Error(), "default/guard") {

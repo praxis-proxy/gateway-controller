@@ -1,0 +1,5 @@
+resources:
+  - role.yaml
+  - role_binding.yaml
+  - pod_patch_policy.yaml
+  - secret_copy_policy.yaml

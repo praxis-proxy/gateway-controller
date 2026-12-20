@@ -1,0 +1,73 @@
+filter_chains:
+- filters:
+  - filter: headers
+    name: precedence-markers
+    request_set:
+    - name: x-praxis-gw-pad-1
+      value: "1"
+  - conditions:
+    - when:
+        methods:
+        - POST
+    filter: headers
+    name: method-post
+    request_set:
+    - name: x-praxis-gw-method
+      value: post
+  - filter: router
+    multi_level_subdomain_matching: true
+    name: router
+    routes:
+    - cluster: infra-store-1-e2db639075be
+      headers:
+        x-praxis-gw-method: post
+      host: shop.example.com
+      path: /checkout
+    - cluster: infra-store-0-0464f9d9c5c5
+      headers:
+        x-praxis-gw-pad-1: "1"
+      host: shop.example.com
+      path_prefix: /
+    - cluster: infra-canary-0-2398ed7f1f25
+      headers:
+        x-canary: "true"
+      host: '*.example.com'
+      path_prefix: /
+  - clusters:
+    - endpoints:
+      - 10.0.3.11:8080
+      http:
+        application_protocol: infra-canary-0-2398ed7f1f25
+      name: infra-canary-0-2398ed7f1f25
+    - endpoints:
+      - 10.0.1.11:8080
+      http:
+        application_protocol: infra-store-0-0464f9d9c5c5
+      name: infra-store-0-0464f9d9c5c5
+    - endpoints:
+      - 10.0.2.11:8080
+      http:
+        application_protocol: infra-store-1-e2db639075be
+      name: infra-store-1-e2db639075be
+    filter: load_balancer
+    name: load-balancer
+  name: port-80-routing
+- filters:
+  - body: 5cb78108e732
+    conditions:
+    - when:
+        path: /praxis/config-revision
+    filter: static_response
+    status: 200
+  - filter: static_response
+    status: 200
+  name: readiness
+listeners:
+- address: 0.0.0.0:8080
+  filter_chains:
+  - port-80-routing
+  name: port-80
+- address: 0.0.0.0:19902
+  filter_chains:
+  - readiness
+  name: readiness

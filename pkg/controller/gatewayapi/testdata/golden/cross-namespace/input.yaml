@@ -1,0 +1,106 @@
+# backends in other namespaces: a ReferenceGrant in catalog lets the route
+# refer to its Service, and nothing lets it refer to the one in payments, so
+# that rule answers 500 though the Service is there
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: infra
+  uid: edge-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:00:00Z"
+spec:
+  gatewayClassName: praxis
+  listeners:
+  - name: http
+    port: 80
+    protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: infra
+  uid: shop-uid
+  generation: 1
+  creationTimestamp: "2026-01-01T00:01:00Z"
+spec:
+  parentRefs:
+  - name: edge
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /catalog
+    backendRefs:
+    - name: catalog
+      namespace: catalog
+      port: 8080
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /payments
+    backendRefs:
+    - name: payments
+      namespace: payments
+      port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: routes-from-infra
+  namespace: catalog
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    namespace: infra
+  to:
+  - group: ""
+    kind: Service
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+  namespace: catalog
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: catalog-h6s4v
+  namespace: catalog
+  labels:
+    kubernetes.io/service-name: catalog
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.1.11
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  namespace: payments
+spec:
+  ports:
+  - port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: payments-q3n8d
+  namespace: payments
+  labels:
+    kubernetes.io/service-name: payments
+addressType: IPv4
+ports:
+- port: 8080
+endpoints:
+- addresses:
+  - 10.0.2.11

@@ -17,6 +17,19 @@ split:
 Both layers are user-facing. Neither is an implementation detail of the other,
 and both earn e2e scenarios of their own.
 
+A third, opt-in layer implements Gateway API (`gateway.networking.k8s.io`). Its
+CRDs are upstream's. The integration suite installs the standard channel from
+the `sigs.k8s.io/gateway-api` module at the version in `go.mod`, which it
+locates with `go list -m`, so the module has to be in the module cache. That
+version's Gateway has no listener request filters, so the test of them starts
+a control plane of its own with the Gateway CRD of v1.7.0's experimental
+channel, kept under `integration/testdata`.
+Upstream owns the schema, so these resources get controller tests and no
+`_crd_test.go`. The suite runs the Gateway controller as it ships, translator
+included, against Services and EndpointSlices the specs write by hand, since
+envtest runs no endpoint controller. What a Gateway translates to is for the
+translator's own unit tests; fakes of it stay in the layer's.
+
 Kubernetes built-ins the controllers create — Deployments, Services, ConfigMaps
 — are the implementation detail. Assert on them only where a scenario cannot
 otherwise tell whether the controller did its job.
@@ -188,6 +201,11 @@ scenario passes in ~80s — the four-minute reload budget is roughly 3x the
 healthy chain. A watcher that fails at startup never recovers until the pod
 restarts; a polling fallback for that failure belongs to the Praxis runtime,
 not this controller.
+
+## Conformance (`./conformance`)
+
+The upstream Gateway API conformance suite, run on demand from its own Go
+module. It gates no PR. See [conformance/README.md](conformance/README.md).
 
 ## Test Execution
 

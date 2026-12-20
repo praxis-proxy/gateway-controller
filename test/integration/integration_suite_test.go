@@ -7,15 +7,21 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/praxis-proxy/gateway-controller/pkg/controller/aigateway"
+	"github.com/praxis-proxy/gateway-controller/pkg/controller/gatewayapi"
 	"github.com/praxis-proxy/gateway-controller/pkg/controller/praxis"
 	"github.com/praxis-proxy/gateway-controller/test/utils"
 )
+
+// gatewayProxyImage is the image the suite's manager gives Gateways. Nothing
+// pulls it: envtest runs no kubelet.
+const gatewayProxyImage = "registry.example/praxis:integration"
 
 var (
 	k8sClient client.Client
@@ -24,6 +30,9 @@ var (
 	// assert what the informers hold rather than what the API server
 	// returns.
 	mgrCache cache.Cache
+	// restConfig reaches the suite's control plane as its admin, for specs
+	// that need a client of their own.
+	restConfig *rest.Config
 	// metricsURL is the suite manager's metrics endpoint, scraped by
 	// the metrics spec.
 	metricsURL string
@@ -34,6 +43,7 @@ func TestIntegration(t *testing.T) {
 
 	var cfg *rest.Config
 	k8sClient, cfg = utils.StartEnvtest(t)
+	restConfig = cfg
 
 	// The suite's manager serves metrics on a real listener so the
 	// metrics spec can scrape the endpoint the way an operator's
@@ -71,6 +81,34 @@ func TestIntegration(t *testing.T) {
 
 	if err := aigateway.AddToManager(mgr, aigateway.Options{PraxisImage: testPraxisImage}); err != nil {
 		t.Fatalf("add aigateway controllers: %v", err)
+	}
+
+	// the gateway api layer registers the way cmd/main.go does it with
+	// --enable-gateway-api: only once the cluster serves what it needs and
+	// permits what it watches.
+	dc, err := discovery.NewDiscoveryClientForConfigAndClient(mgr.GetConfig(), mgr.GetHTTPClient())
+	if err != nil {
+		t.Fatalf("create discovery client: %v", err)
+	}
+	unserved, err := gatewayapi.UnservedResources(ctx, dc)
+	if err != nil {
+		t.Fatalf("discover gateway api resources: %v", err)
+	}
+	if len(unserved) > 0 {
+		t.Fatalf("envtest does not serve %v", unserved)
+	}
+	denied, err := gatewayapi.DeniedWatches(ctx, mgr.GetClient())
+	if err != nil {
+		t.Fatalf("review gateway api watches: %v", err)
+	}
+	if len(denied) > 0 {
+		t.Fatalf("the suite's manager is denied %v", denied)
+	}
+	if err := gatewayapi.AddToManager(mgr, gatewayapi.Options{
+		ProxyImage:  gatewayProxyImage,
+		LaggingPods: lagging.read,
+	}); err != nil {
+		t.Fatalf("add gateway api controllers: %v", err)
 	}
 
 	go func() {
