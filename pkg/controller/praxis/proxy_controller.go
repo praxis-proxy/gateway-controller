@@ -651,13 +651,13 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 			err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: proj.Namespace, Name: proj.Source}, secret)
 			switch {
 			case apierrors.IsNotFound(err):
-				unresolved = append(unresolved, fmt.Sprintf("filter chain %q: file secret %q not found", proj.Chain, proj.Source))
+				unresolved = append(unresolved, fmt.Sprintf("%s: file secret %q not found", proj.scope(), proj.Source))
 			case err != nil:
-				unresolved = append(unresolved, fmt.Sprintf("filter chain %q: get file secret %q: %v", proj.Chain, proj.Source, err))
+				unresolved = append(unresolved, fmt.Sprintf("%s: get file secret %q: %v", proj.scope(), proj.Source, err))
 			default:
 				for _, key := range proj.RequiredKeys {
 					if _, ok := secret.Data[key]; !ok {
-						unresolved = append(unresolved, fmt.Sprintf("filter chain %q: file secret %q lacks key %q", proj.Chain, proj.Source, key))
+						unresolved = append(unresolved, fmt.Sprintf("%s: file secret %q lacks key %q", proj.scope(), proj.Source, key))
 					}
 				}
 			}
@@ -666,15 +666,15 @@ func (r *ProxyReconciler) resolveReferences(ctx context.Context, proxy *praxisv1
 			err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: proj.Namespace, Name: proj.Source}, cm)
 			switch {
 			case apierrors.IsNotFound(err):
-				unresolved = append(unresolved, fmt.Sprintf("filter chain %q: file configmap %q not found", proj.Chain, proj.Source))
+				unresolved = append(unresolved, fmt.Sprintf("%s: file configmap %q not found", proj.scope(), proj.Source))
 			case err != nil:
-				unresolved = append(unresolved, fmt.Sprintf("filter chain %q: get file configmap %q: %v", proj.Chain, proj.Source, err))
+				unresolved = append(unresolved, fmt.Sprintf("%s: get file configmap %q: %v", proj.scope(), proj.Source, err))
 			default:
 				for _, key := range proj.RequiredKeys {
 					_, inData := cm.Data[key]
 					_, inBinary := cm.BinaryData[key]
 					if !inData && !inBinary {
-						unresolved = append(unresolved, fmt.Sprintf("filter chain %q: file configmap %q lacks key %q", proj.Chain, proj.Source, key))
+						unresolved = append(unresolved, fmt.Sprintf("%s: file configmap %q lacks key %q", proj.scope(), proj.Source, key))
 					}
 				}
 			}
@@ -1095,7 +1095,7 @@ func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sour
 	}
 
 	// One read-only volume per file projection, mounted at the source's
-	// validated directory under the chain files root. A keyed projection
+	// validated directory under its files root. A keyed projection
 	// selects only its keys (each landing at its key name); a whole-source
 	// projection mounts the entire Secret/ConfigMap.
 	for _, proj := range projections {
@@ -1162,15 +1162,19 @@ func buildVolumes(proxy *praxisv1alpha1.Proxy, cmName string, projections []sour
 
 // projectionVolumeName returns a deterministic, DNS-1123-label volume name
 // for a file projection. The name hashes the projection's identity so it is
-// stable across reconciles and distinct per source: (chain, source) is
-// unique within a chain (planProjections rejects a same-name Secret and
-// ConfigMap collision) and the chain differs across chains.
+// stable across reconciles and distinct per source: (scope, source) is
+// unique within a scope (planProjections rejects a same-name Secret and
+// ConfigMap collision) and the scope differs across chains and clusters.
 func projectionVolumeName(proj sourceProjection) string {
 	// The NUL separator keeps distinct identities from colliding after
 	// concatenation; the 12-hex digest keeps the name at 18 characters,
-	// well under the 63-character DNS-1123 label limit.
-	sum := sha256.Sum256([]byte(strings.Join(
-		[]string{proj.Chain, string(proj.Kind), proj.Namespace, proj.Source}, "\x00")))
+	// well under the 63-character DNS-1123 label limit. A cluster scope is
+	// appended only when set, so chain volume names are unchanged.
+	identity := []string{proj.Chain, string(proj.Kind), proj.Namespace, proj.Source}
+	if proj.Cluster != "" {
+		identity = append(identity, "cluster", proj.Cluster)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(identity, "\x00")))
 	return "files-" + hex.EncodeToString(sum[:])[:12]
 }
 

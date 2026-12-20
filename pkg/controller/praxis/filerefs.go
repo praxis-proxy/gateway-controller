@@ -14,12 +14,48 @@ import (
 // expects per-chain file and policy projections to be mounted.
 const filterChainsRoot = "/var/run/praxis/filter-chains"
 
+// clustersRoot is the base directory for per-cluster file projections.
+const clustersRoot = "/var/run/praxis/clusters"
+
 // chainFilesRoot returns the directory under which resolved file references
 // for the given filter chain are projected. chain must be a validated DNS-1123
 // label (enforced at admission on ProxyFilterChain.Name); it is interpolated
 // into the path unescaped. filePath revalidates it defensively.
 func chainFilesRoot(chain string) string {
 	return path.Join(filterChainsRoot, chain, "files")
+}
+
+// fileScope identifies whose files root a projection belongs to: a filter
+// chain or a top-level cluster. Exactly one field is set.
+type fileScope struct {
+	chain   string
+	cluster string
+}
+
+func chainScope(chain string) fileScope     { return fileScope{chain: chain} }
+func clusterScope(cluster string) fileScope { return fileScope{cluster: cluster} }
+
+// String names the scope for errors and status messages.
+func (s fileScope) String() string {
+	if s.cluster != "" {
+		return fmt.Sprintf("cluster %q", s.cluster)
+	}
+	return fmt.Sprintf("filter chain %q", s.chain)
+}
+
+// base returns the constant directory the scope's files root sits under and
+// the scope's own path component.
+func (s fileScope) base() (string, string) {
+	if s.cluster != "" {
+		return clustersRoot, s.cluster
+	}
+	return filterChainsRoot, s.chain
+}
+
+// filesRoot returns the directory under which the scope's files are projected.
+func (s fileScope) filesRoot() string {
+	base, name := s.base()
+	return path.Join(base, name, "files")
 }
 
 // parseFileURI reports whether value is addressed to the praxis file-reference
@@ -79,7 +115,14 @@ func parseFileURI(value string) (name string, isRoot, handled bool, err error) {
 // root itself and defeat an escape guard anchored on a chain-derived path. The
 // guard is therefore anchored on the constant filterChainsRoot.
 func filePath(chain, namespace, source string, key *string) (string, error) {
-	components := []string{chain, namespace, source}
+	return scopedFilePath(chainScope(chain), namespace, source, key)
+}
+
+// scopedFilePath is filePath for any scope, anchored on the scope's constant
+// base directory.
+func scopedFilePath(scope fileScope, namespace, source string, key *string) (string, error) {
+	base, name := scope.base()
+	components := []string{name, namespace, source}
 	if key != nil {
 		components = append(components, *key)
 	}
@@ -89,10 +132,10 @@ func filePath(chain, namespace, source string, key *string) (string, error) {
 		}
 	}
 
-	cleaned := path.Join(append([]string{chainFilesRoot(chain)}, components[1:]...)...)
+	cleaned := path.Join(append([]string{scope.filesRoot()}, components[1:]...)...)
 
-	if !strings.HasPrefix(cleaned, filterChainsRoot+"/") {
-		return "", fmt.Errorf("resolved file path %q escapes %q", cleaned, filterChainsRoot)
+	if !strings.HasPrefix(cleaned, base+"/") {
+		return "", fmt.Errorf("resolved file path %q escapes %q", cleaned, base)
 	}
 
 	return cleaned, nil
@@ -127,7 +170,9 @@ const (
 // sourceProjection describes one Secret or ConfigMap to project into a
 // filter chain's files root, merging every reference to that source.
 type sourceProjection struct {
-	Chain       string
+	Chain string
+	// Cluster is set instead of Chain for a top-level cluster's files.
+	Cluster     string
 	Kind        sourceKind
 	Namespace   string
 	Source      string
@@ -140,11 +185,16 @@ type sourceProjection struct {
 	// required key is present even when the entire source is mounted. For a
 	// keyed (non-whole-source) projection it equals Keys.
 	RequiredKeys []string
-	// Path is the source's mount directory under the chain files root,
-	// <filterChainsRoot>/<chain>/files/<ns>/<source>. It is validated once
+	// Path is the source's mount directory under the scope's files root,
+	// <filterChainsRoot>/<chain>/files/<ns>/<source> or
+	// <clustersRoot>/<cluster>/files/<ns>/<source>. It is validated once
 	// during planning (see planProjections) so callers that build volumes
 	// from the projection never re-derive or re-validate it.
 	Path string
+}
+
+func (p sourceProjection) scope() fileScope {
+	return fileScope{chain: p.Chain, cluster: p.Cluster}
 }
 
 // planProjections merges a chain's file references into one projection per
@@ -154,6 +204,11 @@ type sourceProjection struct {
 // It returns an error if a same-name Secret and ConfigMap would collide under
 // one chain root.
 func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReference) ([]sourceProjection, error) {
+	return planScopedProjections(chainScope(chain), namespace, refs)
+}
+
+// planScopedProjections is planProjections for any scope.
+func planScopedProjections(scope fileScope, namespace string, refs []praxisv1alpha1.FileReference) ([]sourceProjection, error) {
 	type sourceID struct {
 		name string
 	}
@@ -181,8 +236,8 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
 		}
 
 		if existingKind, seen := kindBySourceName[sourceRef.Name]; seen && existingKind != kind {
-			return nil, fmt.Errorf("file reference %q: %s %q collides with a %s of the same name under chain %q",
-				ref.Name, kind, sourceRef.Name, existingKind, chain)
+			return nil, fmt.Errorf("file reference %q: %s %q collides with a %s of the same name under %s",
+				ref.Name, kind, sourceRef.Name, existingKind, scope)
 		}
 		kindBySourceName[sourceRef.Name] = kind
 
@@ -192,7 +247,8 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
 			idx = len(projections)
 			index[id] = idx
 			projections = append(projections, sourceProjection{
-				Chain:     chain,
+				Chain:     scope.chain,
+				Cluster:   scope.cluster,
 				Kind:      kind,
 				Namespace: namespace,
 				Source:    sourceRef.Name,
@@ -224,7 +280,7 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
 		// source, including one declared but not yet referenced by any
 		// config URI, so an unsafe source name is rejected at planning
 		// rather than when a volume is built.
-		mountDir, err := filePath(chain, namespace, projections[idx].Source, nil)
+		mountDir, err := scopedFilePath(scope, namespace, projections[idx].Source, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -251,14 +307,16 @@ func planProjections(chain, namespace string, refs []praxisv1alpha1.FileReferenc
 // TLS mounts are deliberately excluded: they already force a rollout through
 // Listeners in computeStartupRevision.
 //
-// Projections are sorted by (Chain, Kind, Namespace, Source), and document names
+// Projections are sorted by compareProjections, and document names
 // are sorted separately. Tokens are already canonicalised by the token planner.
 // Keys within each projection are sorted by planProjections. No input is changed.
 func mountLayoutKey(projections []sourceProjection, policyDocumentNames []string, identity string, tokens []serviceAccountTokenPlan) (string, error) {
 	sorted := slices.Clone(projections)
 	slices.SortFunc(sorted, compareProjections)
 	type mountedProjection struct {
-		Chain       string
+		Chain string
+		// Omitted when empty so chain-only layouts keep their existing keys.
+		Cluster     string `json:",omitempty"`
 		Kind        sourceKind
 		Namespace   string
 		Source      string
@@ -269,7 +327,7 @@ func mountLayoutKey(projections []sourceProjection, policyDocumentNames []string
 	mounts := make([]mountedProjection, len(sorted))
 	for index, projection := range sorted {
 		mounts[index] = mountedProjection{
-			Chain: projection.Chain, Kind: projection.Kind, Namespace: projection.Namespace,
+			Chain: projection.Chain, Cluster: projection.Cluster, Kind: projection.Kind, Namespace: projection.Namespace,
 			Source: projection.Source, Keys: projection.Keys, WholeSource: projection.WholeSource,
 			Path: projection.Path,
 		}
@@ -279,12 +337,15 @@ func mountLayoutKey(projections []sourceProjection, policyDocumentNames []string
 	return computeRevision(mounts, names, identity, append([]serviceAccountTokenPlan{}, tokens...))
 }
 
-// compareProjections orders projections by (Chain, Kind, Namespace, Source):
-// the identity that fixes a projection's pod-local mount path, and all that
-// distinguishes one projection from another (planProjections rejects a
-// same-name Secret/ConfigMap collision under one chain root).
+// compareProjections orders projections by (Chain, Cluster, Kind, Namespace,
+// Source): the identity that fixes a projection's pod-local mount path, and
+// all that distinguishes one projection from another (planProjections rejects
+// a same-name Secret/ConfigMap collision under one files root).
 func compareProjections(left, right sourceProjection) int {
 	if c := strings.Compare(left.Chain, right.Chain); c != 0 {
+		return c
+	}
+	if c := strings.Compare(left.Cluster, right.Cluster); c != 0 {
 		return c
 	}
 	if c := strings.Compare(string(left.Kind), string(right.Kind)); c != 0 {
@@ -297,7 +358,7 @@ func compareProjections(left, right sourceProjection) int {
 }
 
 // sortProjections canonicalises a projection slice in place by
-// (Chain, Kind, Namespace, Source), so callers that render the pod's volumes
+// compareProjections, so callers that render the pod's volumes
 // and mounts from it produce a stable ordering regardless of the order
 // references were declared in. Without it, reversing two file declarations —
 // which leaves the mount layout (and mountLayoutKey) identical — would reorder

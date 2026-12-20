@@ -48,6 +48,9 @@ func extractFileSourceRefs(obj client.Object) []string {
 				}
 			}
 		}
+		for _, cluster := range consumer.Spec.Clusters {
+			addFiles(cluster.Files)
+		}
 	case *praxisv1alpha1.Policy:
 		addFiles(consumer.Spec.Files)
 	}

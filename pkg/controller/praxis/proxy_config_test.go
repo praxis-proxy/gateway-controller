@@ -675,26 +675,157 @@ func TestRenderProxyConfig_InlineFilter(t *testing.T) {
 	}
 }
 
+func clusterTestSpec(clusters ...praxisv1alpha1.ProxyCluster) *praxisv1alpha1.ProxySpec {
+	return &praxisv1alpha1.ProxySpec{
+		Image:     "ghcr.io/praxis-proxy/praxis:latest",
+		Clusters:  clusters,
+		Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
+	}
+}
+
+func clusterTestEndpoints(addresses ...string) []praxisv1alpha1.ClusterEndpoint {
+	out := make([]praxisv1alpha1.ClusterEndpoint, 0, len(addresses))
+	for _, a := range addresses {
+		out = append(out, praxisv1alpha1.ClusterEndpoint{Address: a})
+	}
+	return out
+}
+
+func rawExtension(config string) *runtime.RawExtension {
+	return &runtime.RawExtension{Raw: []byte(config)}
+}
+
+func TestRenderProxyConfig_ClusterFiles(t *testing.T) {
+	t.Parallel()
+
+	clusterSpec, endpoints, raw := clusterTestSpec, clusterTestEndpoints, rawExtension
+	tlsFiles := []praxisv1alpha1.FileReference{
+		{Name: "ca", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "upstream-trust", Key: new("ca.crt")}},
+		{Name: "client-cert", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "upstream-client", Key: new("tls.crt")}},
+		{Name: "client-key", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "upstream-client", Key: new("tls.key")}},
+	}
+
+	t.Run("resolves TLS and config file references and plans their mounts", func(t *testing.T) {
+		t.Parallel()
+		spec := clusterSpec(praxisv1alpha1.ProxyCluster{
+			Name:      "summarizer",
+			Endpoints: endpoints("sim:8443"),
+			Files:     tlsFiles,
+			TLS: &praxisv1alpha1.ClusterTLS{
+				SNI: new("sim"),
+				CA:  new(praxisv1alpha1.ClusterFileURI("praxis://files/ca")),
+				ClientCertificate: &praxisv1alpha1.ClusterClientCertificate{
+					Certificate: "praxis://files/client-cert",
+					Key:         "praxis://files/client-key",
+				},
+			},
+			Config: raw(`{"health_check":{"ca":"praxis://files/ca"}}`),
+		})
+		rendered, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var parsed nativeConfig
+		if err := yaml.Unmarshal([]byte(rendered.Config), &parsed); err != nil {
+			t.Fatalf("invalid YAML: %v", err)
+		}
+		root := "/var/run/praxis/clusters/summarizer/files/default"
+		wantTLS := map[string]any{
+			"sni":         "sim",
+			"ca":          map[string]any{"ca_path": root + "/upstream-trust/ca.crt"},
+			"client_cert": map[string]any{"cert_path": root + "/upstream-client/tls.crt", "key_path": root + "/upstream-client/tls.key"},
+		}
+		if got := parsed.Clusters[0]["tls"]; !reflect.DeepEqual(got, wantTLS) {
+			t.Errorf("tls = %#v, want %#v", got, wantTLS)
+		}
+		wantCheck := map[string]any{"ca": root + "/upstream-trust/ca.crt"}
+		if got := parsed.Clusters[0]["health_check"]; !reflect.DeepEqual(got, wantCheck) {
+			t.Errorf("health_check = %#v, want %#v", got, wantCheck)
+		}
+		want := []sourceProjection{
+			{Cluster: "summarizer", Kind: sourceKindConfigMap, Namespace: "default", Source: "upstream-trust",
+				Keys: []string{"ca.crt"}, RequiredKeys: []string{"ca.crt"}, Path: root + "/upstream-trust"},
+			{Cluster: "summarizer", Kind: sourceKindSecret, Namespace: "default", Source: "upstream-client",
+				Keys: []string{"tls.crt", "tls.key"}, RequiredKeys: []string{"tls.crt", "tls.key"}, Path: root + "/upstream-client"},
+		}
+		if !reflect.DeepEqual(rendered.Projections, want) {
+			t.Errorf("projections = %#v, want %#v", rendered.Projections, want)
+		}
+	})
+
+	t.Run("rejects references to undeclared files", func(t *testing.T) {
+		t.Parallel()
+		for name, cluster := range map[string]praxisv1alpha1.ProxyCluster{
+			"tls ca": {Name: "s3", Endpoints: endpoints("s3:443"),
+				TLS: &praxisv1alpha1.ClusterTLS{CA: new(praxisv1alpha1.ClusterFileURI("praxis://files/ca"))}},
+			"client key": {Name: "s3", Endpoints: endpoints("s3:443"), Files: tlsFiles[1:2],
+				TLS: &praxisv1alpha1.ClusterTLS{ClientCertificate: &praxisv1alpha1.ClusterClientCertificate{
+					Certificate: "praxis://files/client-cert", Key: "praxis://files/client-key"}}},
+			"config": {Name: "s3", Endpoints: endpoints("s3:443"), Config: raw(`{"health_check":{"path":"praxis://files/ca"}}`)},
+		} {
+			_, err := renderProxyConfig(t.Context(), newRenderReader(t), clusterSpec(cluster), "default", "")
+			if err == nil || !strings.Contains(err.Error(), `cluster "s3"`) || !strings.Contains(err.Error(), "undeclared file") {
+				t.Errorf("%s: expected an undeclared-file error naming the cluster, got: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("rejects TLS references to whole sources", func(t *testing.T) {
+		t.Parallel()
+		for name, tls := range map[string]*praxisv1alpha1.ClusterTLS{
+			"ca": {CA: new(praxisv1alpha1.ClusterFileURI("praxis://files/whole"))},
+			"client key": {ClientCertificate: &praxisv1alpha1.ClusterClientCertificate{
+				Certificate: "praxis://files/client-cert", Key: "praxis://files/whole"}},
+		} {
+			cluster := praxisv1alpha1.ProxyCluster{Name: "s3", Endpoints: endpoints("s3:443"), TLS: tls,
+				Files: append(slices.Clone(tlsFiles), praxisv1alpha1.FileReference{
+					Name: "whole", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "upstream-client"}})}
+			_, err := renderProxyConfig(t.Context(), newRenderReader(t), clusterSpec(cluster), "default", "")
+			if err == nil || !strings.Contains(err.Error(), `cluster "s3"`) || !strings.Contains(err.Error(), `file reference "whole" must set key`) {
+				t.Errorf("%s: expected a missing-key error naming the cluster, got: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("rejects service account token files", func(t *testing.T) {
+		t.Parallel()
+		cluster := praxisv1alpha1.ProxyCluster{Name: "s3", Endpoints: endpoints("s3:443"),
+			Files: []praxisv1alpha1.FileReference{{
+				Name: "tok", ServiceAccountTokenRef: &praxisv1alpha1.ServiceAccountTokenReference{Name: "tok"},
+			}}}
+		_, err := renderProxyConfig(t.Context(), newRenderReader(t), clusterSpec(cluster), "default", "")
+		if err == nil || !strings.Contains(err.Error(), `cluster "s3"`) || !strings.Contains(err.Error(), "serviceAccountTokenRef is not supported") {
+			t.Errorf("expected a token rejection naming the cluster, got: %v", err)
+		}
+	})
+
+	t.Run("adding cluster files changes the mount layout", func(t *testing.T) {
+		t.Parallel()
+		layout := func(cluster praxisv1alpha1.ProxyCluster) string {
+			rendered, err := renderProxyConfig(t.Context(), newRenderReader(t), clusterSpec(cluster), "default", "")
+			if err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			key, err := mountLayoutKey(rendered.Projections, nil, "", nil)
+			if err != nil {
+				t.Fatalf("layout: %v", err)
+			}
+			return key
+		}
+		bare := praxisv1alpha1.ProxyCluster{Name: "a", Endpoints: endpoints("a:443"), TLS: &praxisv1alpha1.ClusterTLS{}}
+		withCA := bare
+		withCA.Files = tlsFiles[:1]
+		withCA.TLS = &praxisv1alpha1.ClusterTLS{CA: new(praxisv1alpha1.ClusterFileURI("praxis://files/ca"))}
+		if layout(bare) == layout(withCA) {
+			t.Error("mounting a cluster file must change the mount layout key so the Deployment rolls")
+		}
+	})
+}
+
 func TestRenderProxyConfig_Clusters(t *testing.T) {
 	t.Parallel()
 
-	clusterSpec := func(clusters ...praxisv1alpha1.ProxyCluster) *praxisv1alpha1.ProxySpec {
-		return &praxisv1alpha1.ProxySpec{
-			Image:     "ghcr.io/praxis-proxy/praxis:latest",
-			Clusters:  clusters,
-			Listeners: []praxisv1alpha1.Listener{{Name: "http", Port: 8080}},
-		}
-	}
-	endpoints := func(addresses ...string) []praxisv1alpha1.ClusterEndpoint {
-		out := make([]praxisv1alpha1.ClusterEndpoint, 0, len(addresses))
-		for _, a := range addresses {
-			out = append(out, praxisv1alpha1.ClusterEndpoint{Address: a})
-		}
-		return out
-	}
-	raw := func(config string) *runtime.RawExtension {
-		return &runtime.RawExtension{Raw: []byte(config)}
-	}
+	clusterSpec, endpoints, raw := clusterTestSpec, clusterTestEndpoints, rawExtension
 	renderClusters := func(t *testing.T, spec *praxisv1alpha1.ProxySpec) []map[string]any {
 		t.Helper()
 		got, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
@@ -810,19 +941,6 @@ func TestRenderProxyConfig_Clusters(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "health_check") {
 			t.Errorf("error %q must not reject the unreserved health_check key", err)
-		}
-	})
-
-	t.Run("rejects file references", func(t *testing.T) {
-		t.Parallel()
-		spec := clusterSpec(praxisv1alpha1.ProxyCluster{
-			Name:      "s3",
-			Endpoints: endpoints("s3:443"),
-			Config:    raw(`{"health_check":{"path":"praxis://files/ca"}}`),
-		})
-		_, err := renderProxyConfig(t.Context(), newRenderReader(t), spec, "default", "")
-		if err == nil || !strings.Contains(err.Error(), `cluster "s3"`) || !strings.Contains(err.Error(), "not supported") {
-			t.Fatalf("expected a file-reference error naming the cluster, got: %v", err)
 		}
 	})
 

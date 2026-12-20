@@ -48,6 +48,17 @@ func TestExtractFileSourceRefs(t *testing.T) {
 	if got := extractFileSourceRefs(&corev1.Secret{}); len(got) != 0 {
 		t.Fatalf("non-consumer indexed sources: %v", got)
 	}
+
+	clusterProxy := guardTestProxy()
+	clusterProxy.Spec.Clusters = []praxisv1alpha1.ProxyCluster{{Name: "upstream", Files: []praxisv1alpha1.FileReference{
+		{Name: "ca", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "trust"}},
+		{Name: "cert", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "client"}},
+	}}}
+	got := extractFileSourceRefs(clusterProxy)
+	slices.Sort(got)
+	if want := []string{"ConfigMap/default/trust", "Secret/default/client"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("cluster source keys = %v, want %v", got, want)
+	}
 }
 
 func TestMapFileSourcesToProxies(t *testing.T) {

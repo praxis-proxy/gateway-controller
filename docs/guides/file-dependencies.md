@@ -504,6 +504,38 @@ kubectl -n file-demo rollout status deployment/inline-secret --timeout=120s
 Check conditions as described below. Once the upstream and trust are configured,
 test requests against it separately; a ready Deployment does not prove mTLS.
 
+## Top-level cluster TLS
+
+Top-level `spec.clusters` declare their own `files` and reference them from
+typed `tls` fields or `config`. Secret and ConfigMap sources are supported;
+`serviceAccountTokenRef` is rejected. Files used by `tls` must set `key`. With the `upstream-client` Secret above
+and a ConfigMap `upstream-ca` holding the upstream's CA as `ca.crt`:
+
+```yaml
+spec:
+  clusters:
+    - name: backend
+      endpoints:
+        - address: api.example.com:443
+      files:
+        - name: ca
+          configMapRef: {name: upstream-ca, key: ca.crt}
+        - name: client-cert
+          secretRef: {name: upstream-client, key: tls.crt}
+        - name: client-key
+          secretRef: {name: upstream-client, key: tls.key}
+      tls:
+        sni: api.example.com
+        ca: praxis://files/ca
+        clientCertificate:
+          certificate: praxis://files/client-cert
+          key: praxis://files/client-key
+```
+
+Filters reference the cluster by name. Files mount under
+`/var/run/praxis/clusters/<cluster>/files/<namespace>/<source>[/<key>]`, and
+reference rules, events and rollouts match those of inline filter files.
+
 ## Check the configuration
 
 After applying your Proxy manifest, inspect its conditions. The command below

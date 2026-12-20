@@ -397,6 +397,26 @@ var _ = Describe("Proxy CRD", func() {
 				c.HTTP = &praxisv1alpha1.ClusterHTTP{BasePath: new("v1")}
 				spec.Clusters = []praxisv1alpha1.ProxyCluster{c}
 			}),
+		Entry("a cluster TLS CA that is a filesystem path", "cluster-ca-path",
+			func(spec *praxisv1alpha1.ProxySpec) {
+				c := validCluster("backend")
+				c.TLS = &praxisv1alpha1.ClusterTLS{CA: new(praxisv1alpha1.ClusterFileURI("/etc/ssl/ca.pem"))}
+				spec.Clusters = []praxisv1alpha1.ProxyCluster{c}
+			}),
+		Entry("a cluster TLS CA using the files root form", "cluster-ca-root",
+			func(spec *praxisv1alpha1.ProxySpec) {
+				c := validCluster("backend")
+				c.TLS = &praxisv1alpha1.ClusterTLS{CA: new(praxisv1alpha1.ClusterFileURI("praxis://files"))}
+				spec.Clusters = []praxisv1alpha1.ProxyCluster{c}
+			}),
+		Entry("a cluster client certificate without a key", "cluster-client-cert-no-key",
+			func(spec *praxisv1alpha1.ProxySpec) {
+				c := validCluster("backend")
+				c.TLS = &praxisv1alpha1.ClusterTLS{ClientCertificate: &praxisv1alpha1.ClusterClientCertificate{
+					Certificate: "praxis://files/cert",
+				}}
+				spec.Clusters = []praxisv1alpha1.ProxyCluster{c}
+			}),
 	)
 
 	// Cluster config is schemaless, so only a read-back proves nested
@@ -448,6 +468,38 @@ var _ = Describe("Proxy CRD", func() {
 		Expect(gotCluster.TLS).NotTo(BeNil())
 		gotCluster.Config, cluster.Config = nil, nil
 		Expect(gotCluster).To(Equal(cluster))
+	})
+
+	It("persists cluster files and TLS file references", func(ctx context.Context) {
+		proxy := &praxisv1alpha1.Proxy{
+			ObjectMeta: metav1.ObjectMeta{
+				GenerateName: "cluster-tls-",
+				Namespace:    "default",
+			},
+			Spec: validProxySpec(),
+		}
+		cluster := validCluster("summarizer")
+		cluster.Files = []praxisv1alpha1.FileReference{
+			{Name: "ca", ConfigMapRef: &praxisv1alpha1.FileSourceRef{Name: "summarizer-ca", Key: new("ca.crt")}},
+			{Name: "client-cert", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "client", Key: new("tls.crt")}},
+			{Name: "client-key", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "client", Key: new("tls.key")}},
+		}
+		cluster.TLS = &praxisv1alpha1.ClusterTLS{
+			CA: new(praxisv1alpha1.ClusterFileURI("praxis://files/ca")),
+			ClientCertificate: &praxisv1alpha1.ClusterClientCertificate{
+				Certificate: "praxis://files/client-cert",
+				Key:         "praxis://files/client-key",
+			},
+		}
+		proxy.Spec.Clusters = []praxisv1alpha1.ProxyCluster{cluster}
+		Expect(k8sClient.Create(ctx, proxy)).To(Succeed())
+		DeferCleanup(func(ctx context.Context) error {
+			return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
+		})
+
+		got := &praxisv1alpha1.Proxy{}
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(proxy), got)).To(Succeed())
+		Expect(got.Spec.Clusters).To(Equal([]praxisv1alpha1.ProxyCluster{cluster}))
 	})
 
 	// These cover the file-reference projection shape on an inline filter:

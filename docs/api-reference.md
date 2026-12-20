@@ -172,13 +172,38 @@ clusters:
 | `http.inputModalities` | list | — | Any of `text`, `image`. |
 | `http.version` | string | `h1` (Praxis) | One of `h1`, `h2`, `auto`. |
 | `http.basePath` | string | — | Absolute path, at most 1024 characters, prepended to the upstream request path. |
+| `files` | list | — | Named file dependencies addressable in `tls` and `config` as `praxis://files/<name>` — same shape and validation as [`inlineFilter.files`](#filter-entry-fields), except `serviceAccountTokenRef` is rejected (controller validation at render time). Projected under `/var/run/praxis/clusters/<cluster>/files/<namespace>/<source>[/<key>]`. |
 | `tls` | object | — | Presence enables upstream TLS, even when empty. Optional `sni` and `verify` (default `true` in Praxis). |
+| `tls.ca` | string | — | PEM CA bundle verifying the upstream certificate, as `praxis://files/<name>` naming one of the cluster's `files`. The file must set `key` (controller validation at render time). |
+| `tls.clientCertificate` | object | — | Client certificate for mutual TLS: `certificate` and `key`, both **required** `praxis://files/<name>` references to the cluster's `files`, which must set `key` (controller validation at render time). |
 | `connectionTimeoutMs`, `totalConnectionTimeoutMs`, `idleTimeoutMs`, `readTimeoutMs`, `writeTimeoutMs` | integer | — | 1-3600000. `connectionTimeoutMs` may not exceed `totalConnectionTimeoutMs` (CEL). |
 | `maxConnections` | integer | — | 1-1000000. Maximum concurrent in-flight requests. |
 | `trustedPrivateEndpoints` | list | — | Endpoint hosts allowed to resolve to private addresses. |
-| `config` | object | — | Other Praxis cluster configuration (`load_balancer_strategy`, `health_check`, `retry_policy`, `slow_start`), flattened beside the typed fields in the native config. May not set keys rendered from typed fields (`name`, `endpoints`, `http`, `tls`, the timeouts, `max_connections`, `trusted_private_endpoints`) or contain `praxis://files` URIs (controller validation at render time). Praxis validates these fields when it loads the configuration. |
+| `config` | object | — | Other Praxis cluster configuration (`load_balancer_strategy`, `health_check`, `retry_policy`, `slow_start`), flattened beside the typed fields in the native config. May not set keys rendered from typed fields (`name`, `endpoints`, `http`, `tls`, the timeouts, `max_connections`, `trusted_private_endpoints`) (controller validation at render time). `praxis://files` URIs resolve against the cluster's `files`. Praxis validates these fields when it loads the configuration. |
 
-Cluster changes hot reload; they do not roll out new pods.
+```yaml
+clusters:
+  - name: summarizer
+    endpoints:
+      - address: vllm.models.svc.cluster.local:8443
+    files:
+      - name: ca
+        configMapRef: {name: summarizer-ca, key: ca.crt}
+      - name: client-cert
+        secretRef: {name: praxis-client, key: tls.crt}
+      - name: client-key
+        secretRef: {name: praxis-client, key: tls.key}
+    tls:
+      sni: vllm.models.svc.cluster.local
+      ca: praxis://files/ca
+      clientCertificate:
+        certificate: praxis://files/client-cert
+        key: praxis://files/client-key
+```
+
+Cluster changes hot reload, except changes to the effective `files` sources,
+keys or mount paths, which roll out new pods (see
+[Operations](operations.md#rollout-triggers)).
 
 ### Secret references
 
@@ -287,7 +312,8 @@ contract; duplicating either side in the other is a defect.
   `maxBufferBytes ≥ 1`, response `status` codes 100–599.
 - Enums: `service.type`, `failureMode`, `bodyAccess`.
 - Patterns: Proxy name (DNS label, ≤63), chain name (DNS-1123 label, ≤63),
-  listener name (IANA service name, ≤15), `bindAddress` (IPv4/IPv6 literal).
+  listener name (IANA service name, ≤15), `bindAddress` (IPv4/IPv6 literal),
+  cluster `tls.ca` and `tls.clientCertificate` (`praxis://files/<name>`).
 - Structural rules: unique list-map keys (chain names, listener names,
   `files` entry names), exactly one of `ref`/`inlineFilter`, exactly one of
   `secretRef`/`configMapRef` per `files` entry, exactly one of `when`/`unless`
@@ -317,16 +343,17 @@ condition says why it is not converging:
 - A referenced Policy that does not exist (`ConfigRenderError`).
 - An inline filter `config` setting a controller-reserved key
   (`ConfigRenderError`).
-- A cluster `config` setting a key rendered from a typed cluster field, or
-  containing a `praxis://files` URI (`ConfigRenderError`).
+- A cluster `config` setting a key rendered from a typed cluster field, a
+  cluster `files` entry using `serviceAccountTokenRef`, or a cluster `tls`
+  file reference whose file omits `key` (`ConfigRenderError`).
 - A referenced Secret that is missing or lacks a key (`UnresolvedRefs`, with
   a 30-second retry poll).
 - A declared file source that is missing or lacks an explicitly-requested
   key (`UnresolvedRefs`, with the 30-second retry poll).
-- A `praxis://files` URI that is malformed, names a file the using entry does
-  not itself declare (a sibling filter's declaration does not count), or uses
-  the chain-root form without the entry declaring any files
-  (`ConfigRenderError`).
+- A `praxis://files` URI that is malformed, names a file the using entry or
+  cluster does not itself declare (a sibling filter's declaration does not
+  count), or uses the root form without the entry or cluster declaring any
+  files (`ConfigRenderError`).
 - A `bindAddress` change that conflicts with the retained Service IP families
   (`ServiceFamilyConflict`).
 

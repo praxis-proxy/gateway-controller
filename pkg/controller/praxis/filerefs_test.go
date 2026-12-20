@@ -1,7 +1,10 @@
 package praxis
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"strings"
 	"testing"
 
 	praxisv1alpha1 "github.com/praxis-proxy/gateway-controller/api/praxis/v1alpha1"
@@ -275,6 +278,82 @@ func TestChainFilesRoot(t *testing.T) {
 
 	if got, want := chainFilesRoot("inference"), "/var/run/praxis/filter-chains/inference/files"; got != want {
 		t.Errorf("chainFilesRoot() = %q, want %q", got, want)
+	}
+}
+
+func TestClusterFileScope(t *testing.T) {
+	t.Parallel()
+
+	key := "ca.crt"
+	got, err := scopedFilePath(clusterScope("Up_stream-1"), "default", "trust", &key)
+	if err != nil {
+		t.Fatalf("scopedFilePath: %v", err)
+	}
+	if want := "/var/run/praxis/clusters/Up_stream-1/files/default/trust/ca.crt"; got != want {
+		t.Errorf("cluster file path = %q, want %q", got, want)
+	}
+	if _, err := scopedFilePath(clusterScope(".."), "default", "trust", nil); err == nil {
+		t.Error("a traversal cluster name must be rejected")
+	}
+
+	// A cluster and a chain sharing a name and source must not share mounts.
+	refs := []praxisv1alpha1.FileReference{{Name: "ca", SecretRef: &praxisv1alpha1.FileSourceRef{Name: "trust"}}}
+	chain, err := planProjections("backend", "default", refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster, err := planScopedProjections(clusterScope("backend"), "default", refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chain[0].Path == cluster[0].Path || projectionVolumeName(chain[0]) == projectionVolumeName(cluster[0]) {
+		t.Errorf("chain and cluster projections collide: %+v / %+v", chain[0], cluster[0])
+	}
+	chainKey, err := mountLayoutKey(chain, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clusterKey, err := mountLayoutKey(cluster, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chainKey == clusterKey {
+		t.Error("chain and cluster projections must produce different layout keys")
+	}
+}
+
+// TestChainProjectionIdentityUnchanged pins the chain projection volume name
+// and layout key to their pre-cluster-scope formulas, so upgrading the
+// controller does not roll every Deployment that mounts files.
+func TestChainProjectionIdentityUnchanged(t *testing.T) {
+	t.Parallel()
+
+	proj := sourceProjection{Chain: "main", Kind: sourceKindSecret, Namespace: "default", Source: "creds",
+		Keys: []string{"token"}, Path: "/var/run/praxis/filter-chains/main/files/default/creds"}
+	sum := sha256.Sum256([]byte(strings.Join([]string{"main", "Secret", "default", "creds"}, "\x00")))
+	if got, want := projectionVolumeName(proj), "files-"+hex.EncodeToString(sum[:])[:12]; got != want {
+		t.Errorf("volume name = %q, want %q", got, want)
+	}
+	type legacyProjection struct {
+		Chain       string
+		Kind        sourceKind
+		Namespace   string
+		Source      string
+		Keys        []string
+		WholeSource bool
+		Path        string
+	}
+	want, err := computeRevision([]legacyProjection{{Chain: proj.Chain, Kind: proj.Kind, Namespace: proj.Namespace,
+		Source: proj.Source, Keys: proj.Keys, Path: proj.Path}}, []string{}, "", []serviceAccountTokenPlan{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := mountLayoutKey([]sourceProjection{proj}, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("layout key = %q, want %q", got, want)
 	}
 }
 

@@ -514,11 +514,12 @@ func renderProxyConfig(ctx context.Context, reader client.Reader, spec *praxisv1
 	if len(spec.Clusters) > 0 {
 		cfg.Clusters = make([]map[string]any, 0, len(spec.Clusters))
 		for i := range spec.Clusters {
-			c, err := renderCluster(&spec.Clusters[i])
+			c, projections, err := renderCluster(&spec.Clusters[i], namespace)
 			if err != nil {
 				return nil, fmt.Errorf("cluster %q: %w", spec.Clusters[i].Name, err)
 			}
 			cfg.Clusters = append(cfg.Clusters, c)
+			rendered.Projections = append(rendered.Projections, projections...)
 		}
 	}
 
@@ -621,19 +622,30 @@ type nativeClusterHTTP struct {
 }
 
 type nativeClusterTLS struct {
-	SNI    *string `json:"sni,omitempty"`
-	Verify *bool   `json:"verify,omitempty"`
+	SNI        *string           `json:"sni,omitempty"`
+	Verify     *bool             `json:"verify,omitempty"`
+	CA         *nativeClusterCA  `json:"ca,omitempty"`
+	ClientCert *nativeClientCert `json:"client_cert,omitempty"`
+}
+
+type nativeClusterCA struct {
+	CAPath string `json:"ca_path"`
+}
+
+type nativeClientCert struct {
+	CertPath string `json:"cert_path"`
+	KeyPath  string `json:"key_path"`
 }
 
 // renderCluster renders a spec cluster as a native top-level cluster: the
-// typed fields plus the remaining config keys. No files are projected for
-// clusters, so praxis://files URIs in their config are rejected rather than
-// published unresolved.
-func renderCluster(cluster *praxisv1alpha1.ProxyCluster) (map[string]any, error) {
+// typed fields plus the remaining config keys, with praxis://files URIs in
+// tls and config resolved against the cluster's declared files. It returns
+// the projections that mount those files.
+func renderCluster(cluster *praxisv1alpha1.ProxyCluster, namespace string) (map[string]any, []sourceProjection, error) {
 	var native map[string]any
 	if cluster.Config != nil && cluster.Config.Raw != nil {
 		if err := json.Unmarshal(cluster.Config.Raw, &native); err != nil {
-			return nil, fmt.Errorf("unmarshal config: %w", err)
+			return nil, nil, fmt.Errorf("unmarshal config: %w", err)
 		}
 	}
 	if native == nil {
@@ -646,13 +658,27 @@ func renderCluster(cluster *praxisv1alpha1.ProxyCluster) (map[string]any, error)
 		}
 	}
 	if len(reserved) > 0 {
-		return nil, fmt.Errorf("config sets reserved keys %s, which the controller renders from the cluster's fields",
+		return nil, nil, fmt.Errorf("config sets reserved keys %s, which the controller renders from the cluster's fields",
 			strings.Join(reserved, ", "))
 	}
-	if err := rewriteFileURIs(native, func(string, bool) (string, error) {
-		return "", fmt.Errorf("file references are not supported in cluster config")
-	}); err != nil {
-		return nil, err
+	// Enforced here rather than by CEL: a rule over files in the unbounded
+	// clusters list exceeds the CRD's CEL cost budget.
+	for _, ref := range cluster.Files {
+		if ref.ServiceAccountTokenRef != nil {
+			return nil, nil, fmt.Errorf("file reference %q: serviceAccountTokenRef is not supported for clusters", ref.Name)
+		}
+	}
+	scope := clusterScope(cluster.Name)
+	resolve := scopedFileResolver(scope, namespace, cluster.Files)
+	if err := rewriteFileURIs(native, resolve); err != nil {
+		return nil, nil, fmt.Errorf("config: %w", err)
+	}
+	var projections []sourceProjection
+	if len(cluster.Files) > 0 {
+		var err error
+		if projections, err = planScopedProjections(scope, namespace, cluster.Files); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	native[nativeNameKey] = cluster.Name
@@ -676,7 +702,11 @@ func renderCluster(cluster *praxisv1alpha1.ProxyCluster) (map[string]any, error)
 		native["http"] = renderClusterHTTP(cluster.HTTP)
 	}
 	if cluster.TLS != nil {
-		native["tls"] = nativeClusterTLS{SNI: cluster.TLS.SNI, Verify: cluster.TLS.Verify}
+		tls, err := renderClusterTLS(cluster.TLS, cluster.Files, resolve)
+		if err != nil {
+			return nil, nil, fmt.Errorf("tls: %w", err)
+		}
+		native["tls"] = tls
 	}
 	for key, value := range map[string]*int32{
 		"connection_timeout_ms":       cluster.ConnectionTimeoutMs,
@@ -693,7 +723,55 @@ func renderCluster(cluster *praxisv1alpha1.ProxyCluster) (map[string]any, error)
 	if len(cluster.TrustedPrivateEndpoints) > 0 {
 		native["trusted_private_endpoints"] = cluster.TrustedPrivateEndpoints
 	}
-	return native, nil
+	return native, projections, nil
+}
+
+// renderClusterTLS renders typed cluster TLS, resolving the CA and client
+// certificate references to mounted file paths. Each must name a file
+// reference that selects a key, since a whole source resolves to a directory.
+func renderClusterTLS(spec *praxisv1alpha1.ClusterTLS, files []praxisv1alpha1.FileReference, resolve func(name string, isRoot bool) (string, error)) (nativeClusterTLS, error) {
+	out := nativeClusterTLS{SNI: spec.SNI, Verify: spec.Verify}
+	path := func(field string, uri praxisv1alpha1.ClusterFileURI) (string, error) {
+		name, isRoot, handled, err := parseFileURI(string(uri))
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", field, err)
+		}
+		if !handled || isRoot {
+			return "", fmt.Errorf("%s: must reference a single file as praxis://files/<name>", field)
+		}
+		for _, ref := range files {
+			if ref.Name != name {
+				continue
+			}
+			if (ref.SecretRef != nil && ref.SecretRef.Key == nil) || (ref.ConfigMapRef != nil && ref.ConfigMapRef.Key == nil) {
+				return "", fmt.Errorf("%s: file reference %q must set key", field, name)
+			}
+		}
+		resolved, err := resolve(name, false)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", field, err)
+		}
+		return resolved, nil
+	}
+	if spec.CA != nil {
+		caPath, err := path("ca", *spec.CA)
+		if err != nil {
+			return out, err
+		}
+		out.CA = &nativeClusterCA{CAPath: caPath}
+	}
+	if cert := spec.ClientCertificate; cert != nil {
+		certPath, err := path("clientCertificate.certificate", cert.Certificate)
+		if err != nil {
+			return out, err
+		}
+		keyPath, err := path("clientCertificate.key", cert.Key)
+		if err != nil {
+			return out, err
+		}
+		out.ClientCert = &nativeClientCert{CertPath: certPath, KeyPath: keyPath}
+	}
+	return out, nil
 }
 
 func renderClusterHTTP(spec *praxisv1alpha1.ClusterHTTP) nativeClusterHTTP {
@@ -867,6 +945,11 @@ func hasSourceFiles(files []praxisv1alpha1.FileReference) bool {
 // resolves to the chain's files directory, and a named form resolves through
 // the matching declared file reference to its source's path.
 func inlineFileResolver(chain, namespace string, files []praxisv1alpha1.FileReference) func(name string, isRoot bool) (string, error) {
+	return scopedFileResolver(chainScope(chain), namespace, files)
+}
+
+// scopedFileResolver is inlineFileResolver for any scope.
+func scopedFileResolver(scope fileScope, namespace string, files []praxisv1alpha1.FileReference) func(name string, isRoot bool) (string, error) {
 	byName := make(map[string]praxisv1alpha1.FileReference, len(files))
 	hasSource := hasSourceFiles(files)
 	for _, ref := range files {
@@ -881,9 +964,13 @@ func inlineFileResolver(chain, namespace string, files []praxisv1alpha1.FileRefe
 			// has no projection to gate on. Fail instead, surfacing a render
 			// error in status rather than a pod that cannot start.
 			if !hasSource {
-				return "", fmt.Errorf("config references the chain files root %q but this filter or policy declares no files", "praxis://files")
+				owner := "this filter or policy"
+				if scope.cluster != "" {
+					owner = scope.String()
+				}
+				return "", fmt.Errorf("config references the files root %q but %s declares no files", "praxis://files", owner)
 			}
-			return chainFilesRoot(chain), nil
+			return scope.filesRoot(), nil
 		}
 		ref, ok := byName[name]
 		if !ok {
@@ -901,7 +988,7 @@ func inlineFileResolver(chain, namespace string, files []praxisv1alpha1.FileRefe
 		default:
 			return "", fmt.Errorf("file reference %q sets neither secretRef nor configMapRef", name)
 		}
-		return filePath(chain, namespace, source, key)
+		return scopedFilePath(scope, namespace, source, key)
 	}
 }
 
