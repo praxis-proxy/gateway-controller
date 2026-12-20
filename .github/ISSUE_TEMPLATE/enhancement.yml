@@ -1,0 +1,17 @@
+name: Enhancement
+description: Request a new Gateway Controller feature or improvement
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: What would you like to do with Gateway Controller?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What problem would this solve, and who would benefit?
+    validations:
+      required: true

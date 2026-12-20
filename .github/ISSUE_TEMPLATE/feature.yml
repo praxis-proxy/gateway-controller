@@ -6,9 +6,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use a feature for a user-facing capability with testable acceptance criteria.
-        New proposals start in Discussions. After creation, link this feature as a native
-        sub-issue of its epic and link implementation tasks as its sub-issues.
+        Use this form to track a capability under an existing epic. To request a
+        new capability, choose **Enhancement** instead.
+
+        After creation, link this feature as a native sub-issue of its epic and
+        link implementation tasks as its sub-issues.
   - type: input
     id: epic
     attributes:

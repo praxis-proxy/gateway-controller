@@ -18,12 +18,33 @@ Requirements are listed in the [README.md].
 
 ## Picking Up an Issue
 
-An issue is open for contributors to take once it has
-been triaged, meaning it has a milestone and is on a
-project board. If you assign yourself to an issue that
-hasn't been triaged yet, a bot unassigns you and leaves a
-comment pointing to this policy. Ask a maintainer to
-triage it first.
+Find an [open issue] and check its assignees, recent
+comments and linked pull requests. If someone is already
+working on it, ask how you can help.
+
+If the issue is unassigned, leave a comment asking a
+[maintainer] to confirm it's ready for you to take.
+
+> I'd like to work on this. Is it ready, and can you
+> assign it to me?
+
+Maintainers can check or complete triage, which requires
+both a milestone and a place on a project board. You
+don't need access to the board. Wait for a maintainer to
+assign you or confirm on the issue that you can start.
+
+[open issue]: https://github.com/praxis-proxy/gateway-controller/issues
+[maintainer]: MAINTAINERS.md
+
+## Requesting a Feature
+
+Choose **Enhancement** when you [open an issue][new] to
+request a new capability. Describe what you need and
+why. Use **Feature** to track work under an existing
+epic. For questions or early ideas, use [Praxis Discussions].
+
+[new]: https://github.com/praxis-proxy/gateway-controller/issues/new/choose
+[Praxis Discussions]: https://github.com/orgs/praxis-proxy/discussions
 
 ## Larger Changes
 
