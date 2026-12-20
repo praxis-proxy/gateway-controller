@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -783,6 +785,7 @@ func dumpProxyDiagnostics(ctx context.Context, namespace string) {
 		maxConfigBytes = 16384
 		maxLogBytes    = int64(16384)
 		tailLines      = int64(50)
+		maxEventDump   = 30
 	)
 	diagnosticCtx, cancel := context.WithTimeout(ctx, proxyRequestTimeout)
 	defer cancel()
@@ -825,6 +828,35 @@ func dumpProxyDiagnostics(ctx context.Context, namespace string) {
 		GinkgoWriter.Printf("Proxy diagnostics: list pods: %v\n", err)
 		return
 	}
+
+	// Pod events say why a workload failed where status cannot: an
+	// image pull against a registry the node cannot reach, a volume
+	// mount the kubelet rejected, a crash-looping container with its
+	// restart counts. The fixture scenarios that assert mounted files
+	// (issue #94) fail through these events when a projection never
+	// reaches the kubelet, so capture them before the pod loop, which
+	// returns early. The event list runs on its own short budget: a
+	// stalled list must not consume the deadline the startup and tail
+	// log reads below still need.
+	eventCtx, eventCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer eventCancel()
+	events, err := coreClient.Events(namespace).List(eventCtx, metav1.ListOptions{})
+	if err != nil {
+		GinkgoWriter.Printf("Proxy diagnostics: list events: %v\n", err)
+	} else {
+		// API list order is not recency order; sort by occurrence time so
+		// the cap keeps the newest events, not merely the last-listed ones.
+		slices.SortFunc(events.Items, func(a, b corev1.Event) int {
+			return a.LastTimestamp.Compare(b.LastTimestamp.Time)
+		})
+		start := max(len(events.Items)-maxEventDump, 0)
+		for _, event := range events.Items[start:] {
+			GinkgoWriter.Printf("Event %s: %s/%s on %s %s/%s: %s\n",
+				event.LastTimestamp.Format(time.RFC3339), strings.ToLower(event.Type), event.Reason,
+				event.InvolvedObject.Kind, event.InvolvedObject.Namespace, event.InvolvedObject.Name, event.Message)
+		}
+	}
+
 	for _, pod := range pods.Items[:min(len(pods.Items), maxObjects)] {
 		status, err := json.Marshal(pod.Status)
 		if err != nil {

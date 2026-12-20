@@ -180,9 +180,15 @@ test-integration: manifests generate setup-envtest ginkgo ## Run integration tes
 # Override for local builds or mirroring.
 E2E_CLIENT_IMAGE ?= curlimages/curl@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4
 
+# Pinned python 3.13-alpine the AI Gateway filter-chain specs run their
+# mocked upstream backends on. Override for local builds or mirroring; the
+# same digest form as E2E_CLIENT_IMAGE so the kind node can pre-load it
+# (see test/README.md).
+E2E_MOCK_IMAGE ?= docker.io/library/python@sha256:6bc28f6cfba85a85d34966da658f646347947ed5b8d39bfc66360dc7c4ea19fd
+
 .PHONY: test-e2e
 test-e2e: ginkgo ## Run e2e tests against a kind cluster (see kind-up).
-	E2E_CLIENT_IMAGE="$(E2E_CLIENT_IMAGE)" $(GINKGO) $(GINKGO_FLAGS) --timeout=30m ./test/e2e/...
+	E2E_CLIENT_IMAGE="$(E2E_CLIENT_IMAGE)" E2E_MOCK_IMAGE="$(E2E_MOCK_IMAGE)" $(GINKGO) $(GINKGO_FLAGS) --timeout=30m ./test/e2e/...
 
 .PHONY: coverage
 coverage: setup-envtest ## Run unit and integration tests with coverage.
@@ -206,6 +212,10 @@ kind-up: kind ## Create a kind cluster with the manager built and deployed.
 	$(MAKE) docker-build IMG=$(KIND_IMG)
 	IMG=$(KIND_IMG) CONTAINER_ENGINE=$(CONTAINER_ENGINE) KIND=$(KIND) \
 		KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) KIND_CONFIG=$(KIND_CONFIG) bash hack/setup-kind.sh
+
+.PHONY: print-container-engine
+print-container-engine: ## Print the container engine kind-up uses (for the demo's provider resolution).
+	@echo $(CONTAINER_ENGINE)
 
 .PHONY: kind-up-ipv6
 kind-up-ipv6: kind ## Create an IPv6-primary dual-stack kind cluster with the manager deployed.
