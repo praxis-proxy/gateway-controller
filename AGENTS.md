@@ -93,7 +93,6 @@ From praxis-proxy conventions:
 - New features require unit and integration tests
 - No AI-authored or AI-signed-off commits accepted
 - PRs limited to 750 lines of production code (tests/docs excluded)
-- PR descriptions required (what & why)
 - When adding a third copy of a pattern in a package (e.g., a third source lookup, watch mapper, or test index chain), extract a shared helper in the same PR
 - Do not leave issue numbers (`#19`) or milestone labels (`M1`, `M2`) in production comments; describe the current invariant instead
 
