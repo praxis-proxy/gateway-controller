@@ -1,0 +1,83 @@
+apiVersion: praxis.io/v1alpha1
+kind: Proxy
+metadata:
+  name: llmd-single
+  namespace: llmd-e2e
+spec:
+  image: {{ printf "%q" .Image }}
+  service:
+    type: LoadBalancer
+  insecureOptions:
+    allowPrivateEndpoints: true
+    allowPrivateUpstreams: true
+  listeners:
+  - name: inference
+    port: 8080
+    filterChains:
+    - chat
+  filterChains:
+  - name: chat
+    filters:
+    - name: model
+      inlineFilter:
+        type: model_to_header
+        config:
+          header: X-Gateway-Model-Name
+    - name: route
+      inlineFilter:
+        type: intelligent_route
+        config:
+          clusters:
+{{- range .Providers }}
+          - {{ .Name }}
+{{- end }}
+          model_header: X-Gateway-Model-Name
+          overlay_file: praxis://files/revisions
+        files:
+        - name: revisions
+          configMapRef:
+            name: llmd-revisions
+            key: overlay.json
+    - name: revision
+      inlineFilter:
+        type: load_balancer
+        config:
+          # The load balancer publishes revision metadata for the conditions below.
+          # Only the required endpoint selector supplies a routable worker address.
+          clusters:
+{{- range .Providers }}
+          - endpoints:
+            - {{ .Name }}.invalid:8000
+            http:
+              application_protocol: openai_chat_completions
+              application_provider: {{ .Name }}
+            name: {{ .Name }}
+{{- end }}
+{{- range .Providers }}
+    - name: {{ .Name }}-picker
+      inlineFilter:
+        type: ext_proc
+        config:
+          defer_request_processing: true
+          endpoint_picker_protocol: true
+          lifecycle_timeout_ms: 10000
+          message_timeout_ms: 5000
+          processing_mode:
+            request_body_mode: full_duplex_streamed
+            response_body_mode: full_duplex_streamed
+            response_header_mode: send
+          status_on_error: 503
+          target: {{ .PickerURL }}
+      conditions:
+      - when:
+          selectedUpstream:
+            applicationProvider: {{ .Name }}
+{{- end }}
+    - name: worker
+      inlineFilter:
+        type: endpoint_selector
+        config:
+          required: true
+          source_header: x-gateway-destination-endpoint
+          status_on_required_failure: 503
+          strip_header: true

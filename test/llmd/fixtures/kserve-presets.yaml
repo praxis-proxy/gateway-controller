@@ -1,0 +1,15 @@
+# The controller resolves these presets even when the service supplies complete
+# pod templates. Keep them empty to avoid inheriting GPU or Envoy settings.
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceServiceConfig
+metadata:
+  name: kserve-config-llm-template
+  namespace: kserve
+spec: {}
+---
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceServiceConfig
+metadata:
+  name: kserve-config-llm-scheduler
+  namespace: kserve
+spec: {}
