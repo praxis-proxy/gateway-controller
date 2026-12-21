@@ -94,6 +94,7 @@ func TestSetDeploymentReadyStatus_ProgressDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		stale        bool
+		blocked      bool
 		ready        int32
 		updated      int32
 		progressing  corev1.ConditionStatus
@@ -103,6 +104,8 @@ func TestSetDeploymentReadyStatus_ProgressDeadline(t *testing.T) {
 	}{
 		{name: "stalled with old replica serving", ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RolloutFailed", wantDeadline: true},
 		{name: "stalled without serving replicas", progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RolloutFailed", wantDeadline: true},
+		{name: "stalled but publication blocked keeps generic reason", blocked: true, ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RollingOut", wantDeadline: true},
+		{name: "stalled without replicas and blocked keeps generic reason", blocked: true, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "NoReadyReplicas", wantDeadline: true},
 		{name: "previous generation failure", stale: true, ready: 1, progressing: corev1.ConditionFalse, reason: "ProgressDeadlineExceeded", wantReason: "RollingOut"},
 		{name: "progressing", ready: 1, progressing: corev1.ConditionTrue, reason: "ReplicaSetUpdated", wantReason: "RollingOut"},
 		{name: "different failure", ready: 1, progressing: corev1.ConditionFalse, reason: "ReplicaSetCreateError", wantReason: "RollingOut"},
@@ -133,7 +136,7 @@ func TestSetDeploymentReadyStatus_ProgressDeadline(t *testing.T) {
 			if tc.stale {
 				deploy.Status.ObservedGeneration--
 			}
-			if err := setDeploymentReadyStatus(proxy, deploy); err != nil {
+			if err := setDeploymentReadyStatus(proxy, deploy, !tc.blocked); err != nil {
 				t.Fatal(err)
 			}
 			ready := meta.FindStatusCondition(proxy.Status.Conditions, praxisv1alpha1.ConditionTypeReady)

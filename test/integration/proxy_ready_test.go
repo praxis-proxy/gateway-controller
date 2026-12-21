@@ -203,4 +203,62 @@ var _ = Describe("Proxy readiness publication context", func() {
 			})
 			expectReady("DeploymentReady", false)
 		})
+
+	It("does not attribute a previously published Deployment's stall to a blocked generation",
+		func(ctx context.Context) {
+			proxy := validProxy("ready-blocked-stalled")
+			createProxy(ctx, proxy)
+			key := client.ObjectKeyFromObject(proxy)
+			Eventually(func(gom Gomega) {
+				current := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				gom.Expect(current.Status.PublishedRevision).NotTo(BeEmpty())
+			}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+			// Model the published Deployment as stalled. Publication succeeded for
+			// this generation, so the normal path attributes the stall and reports
+			// RolloutFailed.
+			setDeploymentStatus(ctx, key, func(deployment *appsv1.Deployment) {
+				deployment.Status.Replicas, deployment.Status.ReadyReplicas, deployment.Status.UpdatedReplicas = 1, 1, 0
+				deployment.Status.Conditions = []appsv1.DeploymentCondition{{
+					Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded",
+				}}
+			})
+			Eventually(func(gom Gomega) {
+				current := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				ready := meta.FindStatusCondition(current.Status.Conditions, "Ready")
+				gom.Expect(ready).NotTo(BeNil())
+				gom.Expect(ready.Reason).To(Equal("RolloutFailed"))
+			}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+
+			// Block publication at a new generation. The Deployment is not rewritten,
+			// so the blocked readiness path inherits the stalled previous revision and
+			// must not report its stall as the current generation's RolloutFailed.
+			Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				current := &praxisv1alpha1.Proxy{}
+				if err := k8sClient.Get(ctx, key, current); err != nil {
+					return err
+				}
+				filters := &current.Spec.FilterChains[0].Filters
+				*filters = append(*filters, policyRefEntry(proxy.Name+"-missing"))
+				return k8sClient.Update(ctx, current)
+			})).To(Succeed())
+			Eventually(func(gom Gomega) {
+				current := &praxisv1alpha1.Proxy{}
+				gom.Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				accepted := meta.FindStatusCondition(current.Status.Conditions, "Accepted")
+				gom.Expect(accepted).NotTo(BeNil())
+				gom.Expect(accepted.Status).To(Equal(metav1.ConditionFalse))
+				gom.Expect(accepted.Reason).To(Equal("ConfigRenderError"))
+				gom.Expect(accepted.ObservedGeneration).To(Equal(current.Generation))
+				ready := meta.FindStatusCondition(current.Status.Conditions, "Ready")
+				gom.Expect(ready).NotTo(BeNil())
+				gom.Expect(ready.Reason).To(Equal("RollingOut"))
+				gom.Expect(ready.ObservedGeneration).To(Equal(current.Generation))
+				// The deadline stays as message context alongside the blocked note.
+				gom.Expect(strings.ToLower(ready.Message)).To(ContainSubstring("progress deadline"))
+				gom.Expect(ready.Message).To(ContainSubstring("publication is blocked"))
+			}).WithTimeout(proxyReconcileTimeout).Should(Succeed())
+		})
 })
