@@ -58,9 +58,10 @@ kubectl -n "$NS" get deployment "$PROXY" -o json | jq -e \
 Stop if these checks fail. Resolve withdrawal application before deleting old
 workloads. Inspect `Ready`, `servingReplicas` and the Deployment's conditions:
 `TokenProjectionsApplied=True` concerns the template; it does not mean old
-Pods are gone. A current `Progressing=False/ProgressDeadlineExceeded` is
-reported in the Proxy Ready message, with `RollingOut` or `NoReadyReplicas`.
-The progress deadline does not terminate old Pods.
+Pods are gone. When the published rollout has stopped progressing,
+`Progressing=False/ProgressDeadlineExceeded` is reported in the Proxy `Ready`
+condition as reason `RolloutFailed`, with the deadline in the message. The
+progress deadline does not terminate old Pods.
 
 ## 2. Identify all affected ReplicaSets and Pods
 

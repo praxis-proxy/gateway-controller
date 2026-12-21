@@ -1515,9 +1515,11 @@ func (r *ProxyReconciler) updateReadyStatus(ctx context.Context, proxy *praxisv1
 		if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("get deployment: %w", err)
 		}
-		return setDeploymentReadyStatus(proxy, nil)
+		return setDeploymentReadyStatus(proxy, nil, true)
 	}
-	return setDeploymentReadyStatus(proxy, &deploy)
+	// Publication succeeded, so the Deployment reflects the current desired
+	// state: a stall here is attributable to this generation's rollout.
+	return setDeploymentReadyStatus(proxy, &deploy, true)
 }
 
 type reconcileStatusObservation struct {
@@ -1572,7 +1574,9 @@ func (r *ProxyReconciler) refreshBlockedReadyStatus(ctx context.Context, reconci
 			proxy.Status.ServingReplicas = observed.Status.ReadyReplicas
 		}
 	} else {
-		err = setDeploymentReadyStatus(&proxy, observed)
+		// Publication is blocked, so the observed Deployment is the previously
+		// published revision; its stall must not be attributed to this generation.
+		err = setDeploymentReadyStatus(&proxy, observed, false)
 		ready := apimeta.FindStatusCondition(proxy.Status.Conditions, praxisv1alpha1.ConditionTypeReady)
 		// A False condition can describe nonblocking diagnostics. Only the
 		// reconcile path that persisted an actual blocker supplies its type.
@@ -1595,7 +1599,7 @@ func (r *ProxyReconciler) refreshBlockedReadyStatus(ctx context.Context, reconci
 	return err
 }
 
-func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deployment) error {
+func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deployment, attributeStall bool) error {
 	if deploy == nil {
 		proxy.Status.ServingReplicas = 0
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
@@ -1631,12 +1635,21 @@ func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deploy
 		deploy.Status.ReadyReplicas == desired &&
 		deploy.Status.UnavailableReplicas == 0 &&
 		hasDesiredTokenProjections(deploy, &proxy.Spec)
+	// A stalled rollout drives both a distinct Ready reason (RolloutFailed) and a
+	// message diagnostic, so a stopped rollout is machine-distinguishable from a
+	// normal in-progress one. Reading the current Progressing condition makes the
+	// reason self-clearing: it falls back to RollingOut once progress resumes.
+	// attributeStall gates only the reason: a blocked publication reads the
+	// previously published Deployment, whose stall belongs to that older revision,
+	// so the deadline stays in the message as context but must not be reported as
+	// the current generation's RolloutFailed.
 	rolloutFailure := ""
 	if deploy.Status.ObservedGeneration >= deploy.Generation && slices.ContainsFunc(deploy.Status.Conditions, func(condition appsv1.DeploymentCondition) bool {
 		return condition.Type == appsv1.DeploymentProgressing && condition.Status == corev1.ConditionFalse && condition.Reason == "ProgressDeadlineExceeded"
 	}) {
 		rolloutFailure = ". Deployment progress deadline exceeded"
 	}
+	stalled := attributeStall && rolloutFailure != ""
 
 	switch {
 	case rolloutComplete:
@@ -1648,18 +1661,26 @@ func setDeploymentReadyStatus(proxy *praxisv1alpha1.Proxy, deploy *appsv1.Deploy
 			ObservedGeneration: proxy.Generation,
 		})
 	case deploy.Status.ReadyReplicas == 0:
+		reason := "NoReadyReplicas"
+		if stalled {
+			reason = "RolloutFailed"
+		}
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
-			Reason:             "NoReadyReplicas",
+			Reason:             reason,
 			Message:            fmt.Sprintf("0/%d replicas ready", desired) + rolloutFailure,
 			ObservedGeneration: proxy.Generation,
 		})
 	default:
+		reason := "RollingOut"
+		if stalled {
+			reason = "RolloutFailed"
+		}
 		apimeta.SetStatusCondition(&proxy.Status.Conditions, metav1.Condition{
 			Type:               praxisv1alpha1.ConditionTypeReady,
 			Status:             metav1.ConditionFalse,
-			Reason:             "RollingOut",
+			Reason:             reason,
 			Message:            fmt.Sprintf("%d/%d updated, %d/%d ready", deploy.Status.UpdatedReplicas, desired, deploy.Status.ReadyReplicas, desired) + rolloutFailure,
 			ObservedGeneration: proxy.Generation,
 		})

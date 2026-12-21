@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -65,6 +66,24 @@ func createProxy(ctx context.Context, proxy *praxisv1alpha1.Proxy) {
 	DeferCleanup(func(ctx context.Context) error {
 		return client.IgnoreNotFound(k8sClient.Delete(ctx, proxy))
 	})
+}
+
+// setDeploymentStatus hand-sets the owned Deployment's status: envtest runs no
+// Deployment controller, so rollout observations are modelled in the test. The
+// caller mutates the fields it cares about; ObservedGeneration is pinned to the
+// live Generation inside the retry so a concurrent reconcile that bumps the
+// Deployment cannot leave the modelled status looking stale.
+func setDeploymentStatus(ctx context.Context, key client.ObjectKey, mutate func(*appsv1.Deployment)) {
+	GinkgoHelper()
+	Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		deployment := &appsv1.Deployment{}
+		if err := k8sClient.Get(ctx, key, deployment); err != nil {
+			return err
+		}
+		deployment.Status = appsv1.DeploymentStatus{ObservedGeneration: deployment.Generation}
+		mutate(deployment)
+		return k8sClient.Status().Update(ctx, deployment)
+	})).To(Succeed())
 }
 
 // expectKubernetesServiceFamily pins the primary-family signal the
