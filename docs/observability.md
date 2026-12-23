@@ -109,6 +109,17 @@ to distinguish failures from scheduled requeues.
    the new `publishedRevision`. The failure counter is cumulative, so it
    retains the earlier failures after recovery.
 
+### Unresolved references and recovery
+
+1. `gateway_controller_unresolved_reference_proxies` reports how many Proxies
+   are currently waiting on a missing reference, and each Proxy's
+   `ResolvedRefs` condition names the blocking references. Both are current
+   state: they show that a Proxy is blocked, not the moment it clears.
+2. When a Proxy's references become available, the controller logs
+   `proxy references resolved` once for that Proxy (the reconcile logger
+   carries its name and namespace). Filter the manager logs for this line to
+   see when a blocked Proxy recovered, alongside the drop in the gauge.
+
 ### Prometheus scrape health
 
 - `up=1` means the last scrape succeeded. Check reconcile counter changes

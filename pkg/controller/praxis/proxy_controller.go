@@ -114,6 +114,18 @@ func (r *ProxyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return result, err
 }
 
+// logReferenceRecovery logs the unresolved-to-resolved transition once,
+// when a reconcile's references resolve after the proxy's previous
+// reconcile ended in the unresolved-reference requeue.
+// referencesWereUnresolved reads the previous reconcile's tracking
+// state because recordProxyReconcile updates it only after this
+// reconcile returns.
+func (r *ProxyReconciler) logReferenceRecovery(ctx context.Context, key types.NamespacedName) {
+	if r.recorder().referencesWereUnresolved(key) {
+		log.FromContext(ctx).Info("proxy references resolved")
+	}
+}
+
 func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, _ reconcileOutcome, resultErr error) {
 	logger := log.FromContext(ctx)
 
@@ -228,6 +240,11 @@ func (r *ProxyReconciler) reconcile(ctx context.Context, req ctrl.Request) (_ ct
 		observation.blockedCondition = praxisv1alpha1.ConditionTypeResolvedRefs
 		return ctrl.Result{RequeueAfter: unresolvedRefRequeueInterval}, outcomeUnresolvedRefs, nil
 	}
+
+	// References resolved. Recovery is otherwise visible only through
+	// status and the drop in the unresolved-reference gauge, so log the
+	// transition once.
+	r.logReferenceRecovery(ctx, req.NamespacedName)
 
 	// The policy documents collected while rendering are carried through
 	// the controller for the publication work that owns them (#19, #20).

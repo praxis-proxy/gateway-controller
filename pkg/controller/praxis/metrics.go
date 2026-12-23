@@ -169,6 +169,21 @@ func (m *metricsRecorder) recordProxyReconcile(key types.NamespacedName, outcome
 	}
 }
 
+// referencesWereUnresolved reports whether the proxy's previous
+// reconcile ended in the unresolved-reference requeue. The proxy
+// controller calls this once a reconcile's references resolve, to log
+// the recovery exactly once: the read reflects the previous reconcile
+// because recordProxyReconcile updates the unresolved set only after
+// the reconcile returns. Like the gauge the set feeds, this is manager
+// process state — empty until the first reconcile after a restart — so
+// a recovery that straddles a restart is not logged.
+func (m *metricsRecorder) referencesWereUnresolved(key types.NamespacedName) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.unresolvedRefKeys[key]
+	return ok
+}
+
 // recordPolicyReconcile classifies a completed policy reconcile the
 // same way; the policy controller keeps no gauge.
 func (m *metricsRecorder) recordPolicyReconcile(outcome reconcileOutcome, err error) {
