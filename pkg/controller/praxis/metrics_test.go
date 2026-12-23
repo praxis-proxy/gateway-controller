@@ -144,6 +144,40 @@ func TestMetricsRecorderUnresolvedGaugeTracksPollingProxies(t *testing.T) {
 	}
 }
 
+// referencesWereUnresolved is the read the proxy controller uses to log
+// the unresolved-to-resolved transition exactly once: it reports the
+// previous reconcile's tracking state without mutating it, so the probe
+// is stable until recordProxyReconcile updates the set.
+func TestMetricsRecorderReferencesWereUnresolved(t *testing.T) {
+	t.Parallel()
+	rec := newTestMetrics()
+	key := types.NamespacedName{Namespace: "default", Name: "proxy"}
+
+	if rec.referencesWereUnresolved(key) {
+		t.Fatal("an untracked proxy must not read as previously unresolved")
+	}
+
+	rec.recordProxyReconcile(key, outcomeUnresolvedRefs, nil)
+	if !rec.referencesWereUnresolved(key) {
+		t.Fatal("a proxy whose last reconcile was unresolved must read as previously unresolved")
+	}
+	// The probe is read-only: repeated reads return the same answer and
+	// do not disturb the gauge the set feeds.
+	if !rec.referencesWereUnresolved(key) {
+		t.Fatal("the probe must not consume the tracking state")
+	}
+	if got := metricsUnresolvedGauge(t, rec); got != 1 {
+		t.Fatalf("gauge = %v, want 1: the probe must not mutate the unresolved set", got)
+	}
+
+	// The transition reconcile records a resolved outcome; the next read
+	// reports the proxy is no longer unresolved, so the log fires once.
+	rec.recordProxyReconcile(key, outcomeSucceeded, nil)
+	if rec.referencesWereUnresolved(key) {
+		t.Fatal("a resolved proxy must no longer read as previously unresolved")
+	}
+}
+
 func TestMetricsRecorderFailedPublicationGauge(t *testing.T) {
 	t.Parallel()
 	rec := newTestMetrics()
